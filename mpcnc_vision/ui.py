@@ -4,7 +4,6 @@ import json
 import logging
 from math import dist
 from pathlib import Path
-import sys
 import time
 from types import SimpleNamespace
 
@@ -23,7 +22,6 @@ from .cross_calibration import calibrate_with_cross
 from .calibration_ui import calibration_summary, intrinsics_inputs, PlaneDialog
 from .camera import Camera, DEMO_IDS, DEMO_REFERENCE, undistort, write_image
 from .controllers.base import LinkError
-from .controllers.attended import Attended
 from .controllers.grbl import Grbl
 from .controllers.marlin import Marlin
 from .controllers.transport import open_transport
@@ -33,19 +31,17 @@ from .plate_teach import taught_geometry
 from .sheet_ui import WorkpieceSheetDialog
 from .guided_ui import GuidedPlaneDialog, IntrinsicsDialog
 from .height_ui import HeightPanel
-from .operator_ui import OperatorBridge
 from .pages import CarrierPage, SettingsPage, big_button, card, more_menu
 from .sender_ui import SenderPage
 from .safety import Limits
 from .devices import list_cameras, list_ports, position_among, resolve_index
 from .printout import SETUP_MARKER, write_chessboards, write_cross_sheet, write_print_pack
-from .setup_ui import STREAMING, SetupDialog
+from .setup_ui import SetupDialog
 from .store import (Carrier, DEFAULT_CAMERA, DEFAULT_LINK, load_settings, measurement_camera, read, save,
                     save_settings, validate_camera, validate_link)
 from .theme import CSS, apply_light_theme, narrow_combo, scrolling
 from .vision import marker_tile
 from .widgets import Job, JogPanel, LiveImage, button, note
-from .controllers.estlcam_display import estlcam_windows, probe_windows, self_elevated
 from .workflow import (apply_correction, capture_groups, inspect_burst, is_aligned_output, make_measurement,
                        realign_program, signature)
 
@@ -72,7 +68,6 @@ class MainWindow(QMainWindow):
             self.features = {key: True for key in self.features}
         self.gates = []             # (feature, widget or menu entry) to show or hide
         self.menus = []             # menu buttons, hidden when nothing is left in them
-        self.operator = OperatorBridge(self)
         LiveImage.set_view(self.camera_cfg["display_rotation"], self.camera_cfg["display_mirror"])
         self.calibration = read(self.cal_path, {"intrinsics": None, "planes": []})
         self.carriers = {row["id"]: Carrier(**row) for row in read(self.carriers_path, [])}
@@ -185,14 +180,8 @@ class MainWindow(QMainWindow):
         self.gates.append((feature, widget))
         return widget
 
-    def streaming(self):
-        """True when the app itself drives this controller and can send programs."""
-        return self.simulation or self.link_cfg["controller"] in STREAMING
-
     def usable(self, feature):
         """Can the chosen controller do it, and is the function it builds on switched on?"""
-        if feature in ("sender", "touch_plate", "start_button", "end_switches") and not self.streaming():
-            return False
         if feature in ("start_button", "end_switches"):
             return self.features["sender"] and (self.simulation or self.link_cfg["controller"] == "grbl")
         return True
@@ -220,8 +209,6 @@ class MainWindow(QMainWindow):
             self.use_z.setChecked(False)
         if not self.has("touch_plate"):
             self.sensor_state = None
-        for widget in (self.side_jog, self.motion_button, self.side_more):
-            widget.setVisible(self.streaming())
         self.settings_page.features_changed()
         self.carrier_page.features_changed()
         self.sender_page.features_changed()
@@ -279,10 +266,7 @@ class MainWindow(QMainWindow):
         """Leave the work display after "Programm ausrichten", so the next plate can be measured without
         reconnecting (which may restart the controller and lose the zero). Nothing is sent to change."""
         if self.mode == "REL" and self.link is not None and not self.link.abort.is_set():
-            if self.link.attended and not self.link.live_position:
-                self.link.relative = False       # the next measurement asks for the position anyway
-            else:
-                self.on_position(self.link.leave_relative())
+            self.on_position(self.link.leave_relative())
             self.mode = "ABS"
             self.abs_position = self.work_position = self.baseline = None
 
@@ -528,8 +512,6 @@ class MainWindow(QMainWindow):
             self.tabs.setEnabled(False)
             self.nav.setEnabled(False)
         self.last_watch = time.monotonic()
-        if self.link is not None:
-            self.link.begin_operation()
         job = Job(operation)
         self.job = job
         self.job_accepted = accepted
@@ -749,8 +731,7 @@ class MainWindow(QMainWindow):
         self.drop_link()
         self.confirm_optics.setChecked(False)
         if not self.simulation:
-            {"estlcam": self.connect_display, "manual": self.connect_manual}.get(
-                self.link_cfg["controller"], self.connect_machine)()
+            self.connect_machine()
             return
         transport = GrblSimulator()
         transport.sensor_z = DEMO_SENSOR_Z
@@ -807,25 +788,6 @@ class MainWindow(QMainWindow):
 
         self.submit(open_and_read, connected)
 
-    def connect_manual(self):
-        client = Attended(None, "Andere Steuerung", **self.link_options())
-        self.connect_attended(lambda: (client, client.connect()), client)
-
-    def connect_attended(self, operation, client=None):
-        """The operator drives, so there is nothing to release: ready at once."""
-        def connected(result):
-            link, position = result[:2]
-            link.operator = self.operator
-            link.arm()
-            self.link = link
-            self.confirm_optics.setChecked(True)
-            self.mode = "ABS"
-            self.on_position(position, f"Verbunden mit {link.firmware}.")
-
-        if client is not None:
-            client.operator = self.operator
-        self.submit(operation, connected)
-
     def disconnect_link(self):
         self.sender_page.idle()
         self.drop_link()
@@ -833,8 +795,6 @@ class MainWindow(QMainWindow):
 
     def jog_client(self):
         client = self.link_required(armed=True)
-        if not client.can("jog"):
-            raise ValueError("Diese Steuerung bewegst du selbst")
         limits = None
         if self.tray.currentData() is not None and self.carrier().limits:
             limits = Limits(**self.carrier().limits)
@@ -893,20 +853,6 @@ class MainWindow(QMainWindow):
                 then()
 
         self.submit(client.jog_stop, stopped, visible=False)
-
-    def connect_display(self):
-        """Estlcam 11.244 to 13 have no remote control: read the X/Y/Z display of the Estlcam window."""
-        if sys.platform != "win32":
-            raise ValueError("Estlcam gibt es nur unter Windows. Unter „Einstellungen“ „Andere Steuerung“ wählen.")
-        found = estlcam_windows(self.link_cfg["title_pattern"])
-        for hwnd, title, exe, elevated in found:
-            LOG.info("Fenster %s · %s · %s · Admin %s", hwnd, title or "(ohne Titel)", exe, elevated)
-        if not found:
-            raise ValueError("Kein Estlcam-Fenster gefunden. Estlcam starten und die Steuerung öffnen.")
-        if any(elevated for *_, elevated in found) and not self_elevated():
-            raise ValueError("Estlcam läuft als Administrator und kann so nicht gelesen werden. "
-                             "Estlcam normal starten.")
-        self.connect_attended(lambda: probe_windows(found))
 
     def read_position(self):
         client = self.link_required()
@@ -1440,7 +1386,7 @@ class MainWindow(QMainWindow):
             measurement = self.require_measurement()
             target = measurement.alignment.origin
         feed = min(float(self.side_jog.feed.value()), self.link_cfg["camera_feed"])
-        if not self.simulation and not client.attended and not self.ask(
+        if not self.simulation and not self.ask(
                 "Zum Nullpunkt fahren", "Die Spindel fährt in X/Y auf der jetzigen Höhe zum Nullpunkt. Weg frei?"):
             return
 
@@ -1490,8 +1436,7 @@ class MainWindow(QMainWindow):
             correction = f"\n{correction}."
         if not self.simulation and not self.ask(
                 "Programm ausrichten", f"{Path(path).name} ausrichten und Nullpunkt setzen?{correction}\n{z_text}"
-                + ("" if client.attended else "\n\nDanach fährt die Spindel auf der jetzigen Höhe zum Nullpunkt. "
-                   "Weg frei und Spindel aus?")):
+                "\n\nDanach fährt die Spindel auf der jetzigen Höhe zum Nullpunkt. Weg frei und Spindel aus?"):
             return
         journal = self.directory / ("journal-demo.sqlite" if self.simulation else "journal.sqlite")
         max_age = self.link_cfg["measurement_max_age"]
@@ -2113,7 +2058,7 @@ class MainWindow(QMainWindow):
         colour = "#146865" if armed else ("#b0681c" if connected else "#8e3439")
         state = ("Verbunden" if armed else "Verbunden, gesperrt") if connected else (
             "Angehalten, neu verbinden" if self.link is not None else "Getrennt")
-        if connected and not armed and self.streaming():
+        if connected and not armed:
             state = "Verbunden, noch gesperrt"
         self.side_position.setToolTip("Werkstückkoordinaten" if self.mode == "REL" else "Maschinenkoordinaten")
         self.machine_state.setText(f"● {state}")
@@ -2136,7 +2081,6 @@ class MainWindow(QMainWindow):
             self.last_watch = time.monotonic()     # the sender page already reads the position
         if (self.job is None and not busy and self.link and self.link.checked and not self.link.abort.is_set()
                 and time.monotonic() - self.last_watch > 4 and not self.smoke
-                and self.link.live_position
                 and QApplication.activeModalWidget() is None and not self.source.view().isVisible()):
             self.submit(self.link.position, self.on_position, visible=False)
 
@@ -2151,7 +2095,6 @@ class MainWindow(QMainWindow):
             event.ignore()
             return
         self.timer.stop()
-        self.operator.closed = True
         self.sender_page.close_sender()
         self.drop_link()
         if self.camera:

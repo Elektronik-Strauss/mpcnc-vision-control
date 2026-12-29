@@ -4,7 +4,7 @@
 
 Erste öffentliche Version.
 
-- Steuerungen: GRBL 1.1, grblHAL, FluidNC, Marlin, Estlcam und jede andere von Hand. USB und Netzwerk.
+- Steuerungen: GRBL 1.1, grblHAL, FluidNC und Marlin, über USB und Netzwerk.
 - Funktionen einzeln ein- und ausschaltbar, Einrichtung beim ersten Start.
 - Kurze Beschriftungen, Zusatzinfos als Tooltip.
 - Endschalter auf beiden Seiten möglich, Toleranz und Tempo einstellbar.

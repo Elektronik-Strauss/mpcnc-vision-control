@@ -97,8 +97,6 @@ class Controller:
     CAN = frozenset()        # of: move, jog, zero, probe, stream, inputs, switches, feed, rapid, spindle
     firmware = "Steuerung"
     gentle_stop = True       # STOPP during a program ends it at once and keeps the position
-    attended = False         # the operator drives, the app only asks
-    live_position = True     # the position can be read at any time without bothering the operator
 
     def can(self, feature):
         return feature in self.CAN
@@ -141,9 +139,6 @@ class Controller:
     def override(self, kind, step):
         """Change feed, rapid or spindle speed while running. step 0 = back to 100 %."""
         raise NotImplementedError
-
-    def begin_operation(self):
-        """A new action of the operator starts (attended controllers ask for the position again)."""
 
     # -- shared by all firmwares ----------------------------------------------------------------------
     def __init__(self, transport, title, *, timeout=2.0, move_timeout=60.0, output_dir=None, beside_source=True):
@@ -289,7 +284,7 @@ class Controller:
             a + limits.margin <= x <= b - limits.margin for a, x, b in zip(limits.minimum, point, limits.maximum))
 
     def jog(self, axis, distance, feed, limits=None):
-        """Operator jog by a fixed distance ($J), read back afterwards. Replaces jogging in Estlcam."""
+        """Operator jog by a fixed distance ($J), read back afterwards."""
         return self.jog_step({axis: distance}, feed, limits)
 
     def jog_step(self, delta, feed, limits=None):
@@ -471,7 +466,7 @@ class Controller:
         return self.program()
 
     def rotate_program(self, angle_clockwise, baseline, tolerance=0.03):
-        """Write the rotated copy that the sender runs. Same contract as Estlcam DREHEN."""
+        """Write the rotated copy that the sender runs."""
         radians = math.radians(-angle_clockwise)
         rotation = ((math.cos(radians), -math.sin(radians)), (math.sin(radians), math.cos(radians)))
         return self._write_program(baseline, tolerance, rotation,

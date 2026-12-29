@@ -529,7 +529,7 @@ class SettingsPage(QWidget):
     def features_changed(self):
         window = self.window
         for key, (_, _, _, _, needs) in LINK_FIELDS.items():
-            self.link_form.setRowVisible(self.numbers[key], window.streaming() and all(map(window.has, needs)))
+            self.link_form.setRowVisible(self.numbers[key], all(map(window.has, needs)))
         for box in self.sides.values():
             self.link_form.setRowVisible(box, window.has("end_switches"))
         self.link_form.setRowVisible(self.manual_spindle, window.has("sender"))

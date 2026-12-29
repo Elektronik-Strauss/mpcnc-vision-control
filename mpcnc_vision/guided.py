@@ -1,7 +1,7 @@
 """Guided camera calibration with one fixed marker and a centring tip.
 
 The marker stays fixed on the table at an unknown machine position T. For every camera
-capture the app records the marker pixel (u, v) and the spindle position S from Estlcam.
+capture the app records the marker pixel (u, v) and the spindle position S.
 The calibrated plane must map (u, v) to T - S. T itself comes from the centring step: the
 tip of a centring pin or V-bit is driven onto the marker centre, then T equals S there.
 This replaces hand-measured target coordinates and keeps the independent checks of

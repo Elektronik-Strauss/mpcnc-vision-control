@@ -126,8 +126,6 @@ class PlateRun:
                              "vorgesehen. Abgebrochen.")
         here = np.asarray(self.controller.stable_position()[:2])
         steps = max(1, int(np.ceil(np.linalg.norm(target - here) / SEGMENT)))
-        if self.controller.attended:
-            steps = 1            # the operator drives: one request is enough
         for index in range(1, steps):
             self.controller.move_xy(tuple(here + (target - here) * index / steps), self.feed)
         return approach(self.controller, target, self.feed, None)

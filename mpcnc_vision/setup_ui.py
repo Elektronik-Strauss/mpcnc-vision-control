@@ -1,6 +1,4 @@
 """Choosing controller and functions: shown at the first start and from the settings page."""
-import sys
-
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFormLayout, QGridLayout, QHBoxLayout, QLabel,
                                QPushButton, QVBoxLayout, QWidget)
 
@@ -9,12 +7,9 @@ from .features import FEATURES
 from .widgets import info
 
 CONTROLLER_NAMES = {
-    "grbl": ("GRBL, grblHAL, FluidNC", "Arduino, ESP32 und andere Steuerungen mit GRBL 1.1. Die App fährt selbst."),
-    "marlin": ("Marlin", "3D-Drucker-Steuerungen mit Marlin 1.1.9 oder 2.x. Die App fährt selbst."),
-    "estlcam": ("Estlcam (Windows)", "Die App liest die Positionsanzeige. Du fährst selbst in Estlcam."),
-    "manual": ("Andere Steuerung", "Mach3, LinuxCNC, UCCNC und alle anderen. Du fährst selbst und tippst die Position ein."),
+    "grbl": ("GRBL, grblHAL, FluidNC", "Arduino, ESP32 und andere Steuerungen mit GRBL 1.1."),
+    "marlin": ("Marlin", "3D-Drucker-Steuerungen mit Marlin 1.1.9 oder 2.x."),
 }
-STREAMING = ("grbl", "marlin")
 BAUDS = (115200, 250000, 500000, 230400, 57600, 38400, 19200, 9600)
 
 
@@ -27,8 +22,6 @@ class LinkForm(QWidget):
         form.setContentsMargins(0, 0, 0, 0)
         self.controller = QComboBox()
         for key, (title, tip) in CONTROLLER_NAMES.items():
-            if key == "estlcam" and sys.platform != "win32" and link["controller"] != key:
-                continue
             self.controller.addItem(title, key)
             self.controller.setItemData(self.controller.count() - 1, tip, 3)      # tooltip
         self.port = QComboBox()
@@ -56,7 +49,6 @@ class LinkForm(QWidget):
         form.addRow("Anschluss", self.port_row)
         form.addRow("Baudrate", self.baud)
         form.addRow("", self.allow)
-        self.form = form
         self.controller.currentIndexChanged.connect(self.changed)
         self.load(link)
 
@@ -72,8 +64,6 @@ class LinkForm(QWidget):
     def changed(self, *_):
         key = self.controller.currentData()
         self.hint.setText(CONTROLLER_NAMES[key][1])
-        for widget in (self.port_row, self.baud, self.allow):
-            self.form.setRowVisible(widget, key in STREAMING)
 
     def scan(self):
         current = self.port.currentText().strip()

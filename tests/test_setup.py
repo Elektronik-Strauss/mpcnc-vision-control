@@ -34,6 +34,11 @@ def test_older_settings_are_taken_over_and_left_alone(tmp_path):
     assert path.read_bytes() == before and not load_settings(tmp_path)[2]["labels"]
 
 
+def test_controller_that_no_longer_exists_becomes_grbl(tmp_path):
+    (tmp_path / "settings.json").write_text(json.dumps({"estlcam": {"controller": "estlcam", "title_pattern": "x"}}))
+    assert load_settings(tmp_path)[1]["controller"] == "grbl"
+
+
 @pytest.mark.parametrize("change", [{"controller": "x"}, {"camera_feed": 9000}, {"switch_side_x": 0}, {"baud": "1"},
                                     {"unknown": 1}, {"probe_feed": 10.0, "probe_slow_feed": 50.0}])
 def test_wrong_settings_are_refused(change):
@@ -88,14 +93,12 @@ def test_pages_follow_the_functions(window):
     assert [label.text() for frame, _, label in window.steps if not frame.isHidden()][-1] == "3  Programm ausrichten"
 
 
-@pytest.mark.parametrize("controller, sender, switches", [("grbl", True, True), ("marlin", True, False),
-                                                         ("manual", False, False), ("estlcam", False, False)])
-def test_functions_a_controller_cannot_do_are_hidden(window, controller, sender, switches):
+@pytest.mark.parametrize("controller, switches", [("grbl", True), ("marlin", False)])
+def test_functions_a_controller_cannot_do_are_hidden(window, controller, switches):
     window.set_features({key: True for key in FEATURES})
     window.apply_settings(False, window.link_cfg | {"controller": controller})
-    assert window.has("sender") == window.has("touch_plate") == sender
+    assert window.has("sender") and window.has("touch_plate")
     assert window.has("end_switches") == window.has("start_button") == switches
-    assert window.side_jog.isHidden() != sender and window.motion_button.isHidden() != sender
     assert window.settings_page.features.boxes["end_switches"].isEnabled() == switches
 
 

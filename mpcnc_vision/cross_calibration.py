@@ -105,8 +105,7 @@ def measure(camera, controller, near, *, search=0.35, attempts=3, folder=None, w
 
 def approach(controller, target, feed, limits):
     target = np.asarray(target, float)
-    if not controller.attended:
-        controller.move_xy(tuple(target - BACKLASH), feed, limits)
+    controller.move_xy(tuple(target - BACKLASH), feed, limits)
     return np.asarray(controller.move_xy(tuple(target), feed, limits)[:2])
 
 

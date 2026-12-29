@@ -10,7 +10,7 @@ license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dynamic = ["version"]
-keywords = ["cnc", "mpcnc", "grbl", "grblhal", "fluidnc", "marlin", "estlcam", "g-code", "opencv"]
+keywords = ["cnc", "mpcnc", "grbl", "grblhal", "fluidnc", "marlin", "g-code", "opencv"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: End Users/Desktop",
@@ -25,7 +25,6 @@ dependencies = [
     "opencv-python-headless>=4.10",
     "numpy>=2.0",
     "pyserial>=3.5",
-    "pywin32>=306; sys_platform == 'win32'",
     "pygrabber>=0.2; sys_platform == 'win32'",
     "cv2-enumerate-cameras>=1.2; sys_platform == 'darwin'",
 ]

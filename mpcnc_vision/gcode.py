@@ -101,7 +101,7 @@ class Program:
                                axis_words=axis_words, arc=arc, motion=motion, known=list(known)))
 
     def summary(self):
-        """Same keys as the Estlcam PROG queries: first point, extent and bounds."""
+        """First point, extent and bounds."""
         result = {f"{axis}1": self.points[0][index] for index, axis in enumerate(AXES)}
         for index, axis in enumerate(AXES):
             values = [point[index] for point in self.points]

@@ -19,15 +19,13 @@ setzt den Nullpunkt und fräst auf Wunsch gleich los. Gebaut für die MPCNC, gee
 
 ## Steuerungen
 
-| Steuerung | Die App | Stand |
-|---|---|---|
-| GRBL 1.1 | fährt und fräst | auf einer MPCNC im Einsatz |
-| grblHAL, FluidNC | fährt und fräst | nur mit Simulator getestet |
-| Marlin 1.1.9 und 2.x | fährt und fräst | nur mit Simulator getestet |
-| Estlcam (Windows) | liest die Positionsanzeige, du fährst | nur mit Nachbildung getestet |
-| Mach3, LinuxCNC, UCCNC und alle anderen | rechnet, du fährst und tippst die Position ein | nur mit Simulator getestet |
+| Steuerung | Stand |
+|---|---|
+| GRBL 1.1 | auf einer MPCNC im Einsatz |
+| grblHAL, FluidNC | nur mit Simulator getestet |
+| Marlin 1.1.9 und 2.x | nur mit Simulator getestet |
 
-Anschluss über USB, bei GRBL und Marlin auch über das Netzwerk (Telnet). Läuft deine Steuerung oder klemmt etwas?
+Anschluss über USB oder Netzwerk (Telnet). Der G-Code kann aus jedem CAM-Programm kommen. Läuft deine Steuerung oder klemmt etwas?
 [Schreib es uns](../../issues). Einzelheiten: [Steuerungen](docs/steuerungen.md).
 
 ## Installieren
@@ -68,7 +66,8 @@ Ausführlich: [Anleitung](docs/anleitung.md) · [Taster, Endschalter und Tastpla
 
 ## Mitmachen
 
-Fehler, Wünsche und Verbesserungen sind willkommen, siehe [CONTRIBUTING.md](CONTRIBUTING.md). Die Oberfläche ist
+Was geplant ist, steht in der [Wunschliste](ROADMAP.md). Fehler, Wünsche und Verbesserungen sind willkommen, siehe
+[CONTRIBUTING.md](CONTRIBUTING.md). Die Oberfläche ist
 deutsch.
 
 [MIT-Lizenz](LICENSE): benutzen, ändern und weitergeben erlaubt, auch gewerblich.

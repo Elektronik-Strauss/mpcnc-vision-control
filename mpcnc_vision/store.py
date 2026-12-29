@@ -1,7 +1,6 @@
 """Validated persistent carrier and configuration data."""
 from dataclasses import dataclass, field
 import json
-import re
 import sys
 from math import isfinite
 from pathlib import Path
@@ -111,9 +110,9 @@ def camera_settings(stored):
     validate_camera(config)
     return config
 CONFIG = "config.json"
-CONTROLLERS = ("grbl", "marlin", "estlcam", "manual")
+CONTROLLERS = ("grbl", "marlin")
 DEFAULT_LINK = {"controller": "grbl", "port": "", "baud": 115200, "jog_feed": 600.0,
-                "title_pattern": "(?i)estlcam", "timeout": 2.0, "move_timeout": 60.0,
+                "timeout": 2.0, "move_timeout": 60.0,
                 "measurement_max_age": 900.0, "allow_real_writes": False,
                 "probe_travel": 30.0, "probe_feed": 100.0, "probe_slow_feed": 20.0, "probe_thickness": None,
                 "camera_feed": 400.0, "check_height": 5.0, "enter_hold": 0.5, "manual_spindle": True,
@@ -133,7 +132,6 @@ def validate_link(cfg):
     unknown = set(cfg) - set(DEFAULT_LINK)
     if unknown:
         raise ValueError(f"Unbekannte Einstellung: {', '.join(sorted(unknown))}")
-    re.compile(cfg["title_pattern"])
     if cfg["controller"] not in CONTROLLERS or type(cfg["port"]) is not str:
         raise ValueError("Unbekannte Steuerung")
     if type(cfg["baud"]) is not int or not 1200 <= cfg["baud"] <= 4_000_000:
@@ -164,6 +162,8 @@ def load_settings(folder):
     first = stored is None
     stored = stored or {}
     link = DEFAULT_LINK | {key: value for key, value in stored.get("link", {}).items() if key in DEFAULT_LINK}
+    if link["controller"] not in CONTROLLERS:         # older versions could also read the Estlcam window
+        link["controller"] = DEFAULT_LINK["controller"]
     validate_link(link)
     return (camera_settings(stored.get("camera", {})), link,
             feature_settings(stored.get("features"), existing=not first), first)

@@ -19,7 +19,7 @@ body:
     id: steuerung
     attributes:
       label: Steuerung
-      options: [GRBL, grblHAL, FluidNC, Marlin, Estlcam, Andere]
+      options: [GRBL, grblHAL, FluidNC, Marlin, Andere]
     validations:
       required: true
   - type: textarea

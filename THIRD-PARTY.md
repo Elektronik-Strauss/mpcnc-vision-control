@@ -11,7 +11,7 @@ MPCNC Vision Control selbst steht unter der [MIT-Lizenz](LICENSE). Die fertigen 
 | pySerial | BSD-3-Clause | https://github.com/pyserial/pyserial |
 | Python | PSF-2.0 | https://www.python.org |
 | PyInstaller (Startprogramm) | GPL-2.0 mit Ausnahme für gebaute Programme | https://github.com/pyinstaller/pyinstaller |
-| pywin32, comtypes, pygrabber (nur Windows) | PSF, MIT, MIT | https://pypi.org |
+| comtypes, pygrabber (nur Windows) | MIT | https://pypi.org |
 | cv2-enumerate-cameras, PyObjC (nur macOS) | MIT | https://pypi.org |
 
 Die vollständigen Lizenztexte liegen im fertigen Programm im Ordner `licenses`.
@@ -19,5 +19,5 @@ Die vollständigen Lizenztexte liegen im fertigen Programm im Ordner `licenses`.
 Qt, PySide6 und FFmpeg liegen als einzelne Bibliotheken im Programmordner und dürfen durch eigene Versionen ersetzt
 werden. Wie das Programm gebaut wird, steht in [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Alle Produktnamen (GRBL, Marlin, Estlcam, FluidNC, Mach3 und weitere) gehören ihren Inhabern. Dieses Projekt ist mit
+Alle Produktnamen (GRBL, Marlin, FluidNC und weitere) gehören ihren Inhabern. Dieses Projekt ist mit
 ihnen nicht verbunden.

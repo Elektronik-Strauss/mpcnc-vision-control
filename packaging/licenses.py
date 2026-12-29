@@ -4,7 +4,7 @@ from pathlib import Path
 import shutil
 import sys
 
-PARTS = ("PySide6-Essentials", "shiboken6", "opencv-python-headless", "numpy", "pyserial", "pywin32", "pygrabber",
+PARTS = ("PySide6-Essentials", "shiboken6", "opencv-python-headless", "numpy", "pyserial", "pygrabber",
          "comtypes", "cv2-enumerate-cameras", "pyobjc-core", "pyobjc-framework-AVFoundation", "pyobjc-framework-Cocoa",
          "pyinstaller")
 ROOT = Path(__file__).resolve().parents[1]

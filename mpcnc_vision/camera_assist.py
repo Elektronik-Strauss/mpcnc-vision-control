@@ -106,8 +106,7 @@ class CameraWindow(QDialog):
         self.busy_text = text
 
     def confirm_motion(self):
-        link = self.window.link
-        if self.armed_once or self.window.simulation or link is not None and link.attended:
+        if self.armed_once or self.window.simulation:
             self.armed_once = True
             return True
         self.armed_once = self.window.ask("Maschine fährt selbst", SAFETY)
@@ -428,9 +427,9 @@ class PlateWindow(CameraWindow):
         self.close()
 
     def tip_over_a(self):
-        client = self.window.link_required(armed=True)
+        self.window.link_required(armed=True)
         point = self.plate.readings["A"].point
-        if not self.window.simulation and not client.attended and not self.window.ask(
+        if not self.window.simulation and not self.window.ask(
                 "Kontrolle", "Der Fräser fährt in X/Y über Kreuz A. Weg frei und Spindel aus?"):
             return
 
@@ -527,7 +526,7 @@ class SpindleWindow(CameraWindow):
             self.reset_tip()
             raise ValueError("Verbindung wurde neu aufgebaut. Spitze noch einmal über das Kreuz setzen.")
         here = window.last_xyz
-        if not client.attended and here is not None and here[2] <= position[2] + 1:
+        if here is not None and here[2] <= position[2] + 1:
             raise ValueError("Erst Z hochfahren, bis das Kreuz scharf ist")
         if not self.confirm_motion():
             return

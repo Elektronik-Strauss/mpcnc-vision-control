@@ -17,16 +17,6 @@
 - Zum Antasten braucht Marlin `G38_PROBE_TARGET`, zum Nullen `G92`.
 - Starttaster, Endschalter als Bezug und Übersteuern von Eilgang und Spindel gibt es hier nicht.
 
-## Estlcam
-
-Die App liest unter Windows die Positionsanzeige im Fenster von Estlcam. Gefahren und gefräst wird in Estlcam. Läuft
-Estlcam als Administrator, muss die App das auch.
-
-## Andere Steuerung
-
-Die App fragt nach der angezeigten Position und sagt, wohin du fahren sollst. Der passende Befehl lässt sich kopieren
-und in die Befehlszeile (MDI) der Steuerung einfügen. Das ausgerichtete Programm lädst du dort selbst.
-
 ## Eine Steuerung ergänzen
 
 Neue Steuerungen erben von `Controller` in `mpcnc_vision/controllers/base.py`. Vorlagen sind `grbl.py` und `marlin.py`,
