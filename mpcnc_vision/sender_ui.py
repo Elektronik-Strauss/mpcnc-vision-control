@@ -837,7 +837,7 @@ class SenderPage(QWidget):
         known = ready and {"X", "Y"} <= client.zeroed
         if report:
             self.switch_seen |= report["pins"] & {"X", "Y"}
-            live = " · ".join(f"{axis} {tr("gedrückt") if axis in report['pins'] else tr("frei")}" for axis in endstops.AXES)
+            live = " · ".join(f"{axis} {tr('gedrückt') if axis in report['pins'] else tr('frei')}" for axis in endstops.AXES)
         else:
             live = tr("nicht verbunden")
         lines = [tr("Eingänge: {}").format(live)]

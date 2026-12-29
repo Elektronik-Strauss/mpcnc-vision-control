@@ -316,7 +316,7 @@ class CarrierPage(QWidget):
         self.list.blockSignals(True)
         self.list.clear()
         for carrier in carriers:
-            item = QListWidgetItem(f"{carrier.name}\n{carrier.id} · {tr("eingelernt") if carrier.calibration_tag else tr("neu")}")
+            item = QListWidgetItem(f"{carrier.name}\n{carrier.id} · {tr('eingelernt') if carrier.calibration_tag else tr('neu')}")
             item.setData(Qt.ItemDataRole.UserRole, carrier.id)
             self.list.addItem(item)
             if carrier.id == current:
