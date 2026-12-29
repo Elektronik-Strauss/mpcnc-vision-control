@@ -10,6 +10,7 @@ geometry.fit_plane.
 import numpy as np
 
 from .geometry import coordinates, fit_plane
+from .i18n import tr
 
 MIN_FIT = 9
 MIN_CHECK = 3
@@ -19,12 +20,13 @@ MIN_CENTERS = 3
 def centre(centers, limit):
     points = coordinates(centers, 3)[:, :2]
     if len(points) < MIN_CENTERS:
-        raise ValueError(f"Mindestens {MIN_CENTERS} Zentrierungen aus verschiedenen Richtungen erforderlich")
+        raise ValueError(tr("Mindestens {} Zentrierungen aus verschiedenen Richtungen erforderlich").format(
+                            MIN_CENTERS))
     mean = points.mean(axis=0)
     spread = float(np.max(np.linalg.norm(points[:, None] - points[None, :], axis=2)))
     if spread > limit:
-        raise ValueError(f"Zentrierungen streuen {spread:.3f} mm (Grenze {limit:.3f} mm). "
-                         "Spitze sorgfältiger auf die Kreuzmitte setzen und wiederholen.")
+        raise ValueError(tr("Zentrierungen streuen {:.3f} mm (Grenze {:.3f} mm). Spitze sorgfältiger auf die "
+                            "Kreuzmitte setzen und wiederholen.").format(spread, limit))
     return mean, spread
 
 
@@ -33,11 +35,11 @@ def guided_plane(fit, check, centers, tolerance=0.1, repeat_limit=0.1, centre_li
     fit = coordinates(fit, 5)
     check = coordinates(check, 5)
     if len(fit) < MIN_FIT or len(check) < MIN_CHECK:
-        raise ValueError(f"Mindestens {MIN_FIT} Messpunkte und {MIN_CHECK} Kontrollpunkte erforderlich")
+        raise ValueError(tr("Mindestens {} Messpunkte und {} Kontrollpunkte erforderlich").format(MIN_FIT, MIN_CHECK))
     heights = np.concatenate((fit[:, 4], check[:, 4]))
     if np.ptp(heights) > z_limit:
-        raise ValueError("Alle Kamerapunkte müssen auf derselben Maschinen-Z-Höhe erfasst werden "
-                         f"(Abweichung {np.ptp(heights):.3f} mm)")
+        raise ValueError(tr("Alle Kamerapunkte müssen auf derselben Maschinen-Z-Höhe erfasst werden (Abweichung "
+                            "{:.3f} mm)").format(np.ptp(heights)))
     target, spread = centre(centers, centre_limit)
 
     def rows(points):

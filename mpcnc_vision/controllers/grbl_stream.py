@@ -7,6 +7,7 @@ import time
 
 from .base import LinkError
 from .grbl import GREETING, parse_report
+from ..i18n import tr
 
 LOG = logging.getLogger("sender")
 
@@ -15,9 +16,9 @@ STATUS_EVERY = 0.15       # s
 PREPARE = "G17 G21 G90 G94 G54"   # known state before and after every program
 HOLD, RESUME, RESET = b"!", b"~", b"\x18"
 ERRORS = {
-    "1": "G-Code ohne Zahl", "2": "Zahl nicht lesbar", "9": "Steuerung ist gesperrt (Alarm)",
-    "11": "Zeile zu lang", "15": "Fahrt außerhalb des Fahrbereichs", "20": "Befehl wird nicht unterstützt",
-    "22": "Vorschub fehlt", "33": "Bogen passt nicht zum Endpunkt",
+    "1": tr("G-Code ohne Zahl"), "2": tr("Zahl nicht lesbar"), "9": tr("Steuerung ist gesperrt (Alarm)"),
+    "11": tr("Zeile zu lang"), "15": tr("Fahrt außerhalb des Fahrbereichs"), "20": tr("Befehl wird nicht unterstützt"),
+    "22": tr("Vorschub fehlt"), "33": tr("Bogen passt nicht zum Endpunkt"),
 }
 
 
@@ -58,15 +59,15 @@ class GrblStream:
             self.reports += 1
             sender._watch_button(report)       # goes on after a pause
             if report["state"] == "Alarm":
-                raise LinkError("Alarm in der Steuerung. Die Position ist nicht mehr sicher.")
+                raise LinkError(tr("Alarm in der Steuerung. Die Position ist nicht mehr sicher."))
             return line
         if line != "ok":
             LOG.info("RX %r", line)
         if line.startswith("ALARM"):
-            raise LinkError(f"Steuerung meldet {line}. Die Position ist nicht mehr sicher.")
+            raise LinkError(tr("Steuerung meldet {}. Die Position ist nicht mehr sicher.").format(line))
         if GREETING.match(line) and not self.expect_reset:
-            raise LinkError("Die Steuerung ist mitten im Programm neu gestartet (Strom, USB oder Störung). "
-                            "Die Position ist verloren.")
+            raise LinkError(tr("Die Steuerung ist mitten im Programm neu gestartet (Strom, USB oder Störung). Die "
+                               "Position ist verloren."))
         return line
 
     def run(self):
@@ -85,10 +86,10 @@ class GrblStream:
         elapsed = sum(job.seconds[:sender.first])
         while True:
             if client.abort.is_set():
-                raise LinkError("STOPP gedrückt. Sitzung gesperrt, neu verbinden und neu nullen.")
+                raise LinkError(tr("STOPP gedrückt. Sitzung gesperrt, neu verbinden und neu nullen."))
             if self.stopping:
                 self._halt()
-                return "stopped", "Programm abgebrochen. Position und Nullpunkt sind erhalten.", False
+                return "stopped", tr("Programm abgebrochen. Position und Nullpunkt sind erhalten."), False
             while index < len(lines) and used + len(lines[index]) + 1 <= RX_BUFFER:
                 data = lines[index].encode("ascii") + b"\n"
                 transport.write(data)
@@ -103,22 +104,23 @@ class GrblStream:
             line = self._receive(0.02)
             if line is None:
                 if time.monotonic() - self.heard > client.timeout + 1.0:
-                    raise LinkError("Steuerung antwortet nicht mehr. Verbindung prüfen. Die Position ist nicht mehr sicher.")
+                    raise LinkError(tr("Steuerung antwortet nicht mehr. Verbindung prüfen. Die Position ist nicht "
+                                       "mehr sicher."))
                 continue
             if line == "ok" or line.startswith("error"):
                 if not pending:
-                    raise LinkError("Unerwartete Antwort der Steuerung")
+                    raise LinkError(tr("Unerwartete Antwort der Steuerung"))
                 size, number = pending.popleft()
                 used -= size
                 line_number = number - ahead
                 own = sender.first < line_number <= sender.last
                 if line != "ok":
                     code = line.partition(":")[2]
-                    where = f"Zeile {job.numbers[line_number - 1]} „{lines[number]}“" if own else f"„{lines[number]}“"
+                    where = tr("Zeile {} „{}“").format(job.numbers[line_number - 1], lines[number]) if own else f"„{lines[number]}“"
                     self.stopping = True
                     self._halt()
-                    return "failed", (f"Steuerung lehnt {where} ab: {ERRORS.get(code, line)}. Programm angehalten, "
-                                      "Position und Nullpunkt sind erhalten."), False
+                    return "failed", (tr("Steuerung lehnt {} ab: {}. Programm angehalten, Position und Nullpunkt "
+                                         "sind erhalten.").format(where, ERRORS.get(code, line))), False
                 if own:
                     sender.done = line_number
                     elapsed += job.seconds[line_number - 1]
@@ -133,10 +135,10 @@ class GrblStream:
                 off = math.dist(self.sender.report["work"], sender.goal)
                 if off <= 0.05 and now - idle_since >= STATUS_EVERY:
                     sender.fraction = min(1.0, elapsed / total) if sender.change else 1.0
-                    return "done", "Programm fertig", False
+                    return "done", tr("Programm fertig"), False
                 if now - idle_since > 1.0:
-                    return "failed", (f"Programmende passt nicht: Steuerung steht {off:.2f} mm neben dem letzten "
-                                      "Programmpunkt. Neu nullen."), True
+                    return "failed", (tr("Programmende passt nicht: Steuerung steht {:.2f} mm neben dem letzten "
+                                         "Programmpunkt. Neu nullen.").format(off)), True
 
     def _halt(self):
         """Feed hold, wait for standstill, soft reset. GRBL keeps the position when it stands."""
@@ -146,7 +148,7 @@ class GrblStream:
         while True:
             now = time.monotonic()
             if client.abort.is_set() or now > deadline:
-                raise LinkError("Anhalten wurde nicht bestätigt. Not-Aus prüfen, neu verbinden und neu nullen.")
+                raise LinkError(tr("Anhalten wurde nicht bestätigt. Not-Aus prüfen, neu verbinden und neu nullen."))
             if now - held >= 0.5:
                 transport.write(HOLD)
                 held = now
@@ -168,7 +170,7 @@ class GrblStream:
             if line and GREETING.match(line):
                 break
             if time.monotonic() > deadline:
-                raise LinkError("Steuerung hat den Reset nicht bestätigt. Neu verbinden und neu nullen.")
+                raise LinkError(tr("Steuerung hat den Reset nicht bestätigt. Neu verbinden und neu nullen."))
         while transport.readline(0.05) is not None:
             pass
         self.expect_reset = False
@@ -177,6 +179,6 @@ class GrblStream:
         while self.reports == count:
             self._receive(0.05)
             if time.monotonic() > deadline:
-                raise LinkError("Keine Antwort nach dem Reset. Neu verbinden und neu nullen.")
+                raise LinkError(tr("Keine Antwort nach dem Reset. Neu verbinden und neu nullen."))
         if self.sender.report["state"] != "Idle" or math.dist(before, self.sender.report["machine"]) > 0.02:
-            raise LinkError("Position hat sich beim Abbrechen geändert. Neu nullen.")
+            raise LinkError(tr("Position hat sich beim Abbrechen geändert. Neu nullen."))

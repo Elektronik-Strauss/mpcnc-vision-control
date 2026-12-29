@@ -4,6 +4,7 @@ import os
 import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+os.environ["MPCNC_LANGUAGE"] = "de"        # the tests look for the German texts
 
 
 @pytest.fixture(scope="session", autouse=True)

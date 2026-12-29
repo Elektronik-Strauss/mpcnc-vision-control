@@ -74,18 +74,18 @@ def test_homography_with_holdout_and_repeat():
 
 
 def test_height_modes_and_validation():
-    single = analyze([(0, 0, 1.2)], "Einzelpunkt", (0, 0), .5, .15, 2, 1.2, .2)
+    single = analyze([(0, 0, 1.2)], "single", (0, 0), .5, .15, 2, 1.2, .2)
     assert single.accepted and single.zero_z == pytest.approx(1.2)
     samples = [(0, 0, 2), (20, 0, 2.2), (0, 20, 2.1), (20, 20, 2.3)]
-    raster = analyze(samples, "Raster", (10, 10), .5, .15, 2)
+    raster = analyze(samples, "grid", (10, 10), .5, .15, 2)
     assert raster.accepted and raster.zero_z == pytest.approx(2.15)
     assert .6 < raster.tilt_deg < .7
     samples[-1] = (20, 20, 3)
-    assert not analyze(samples, "Raster", (10, 10), .5, .15, 2).accepted
+    assert not analyze(samples, "grid", (10, 10), .5, .15, 2).accepted
     with pytest.raises(ValueError, match="kartesisch"):
-        analyze(samples[:-1], "Raster", (10, 10), .5, .15, 2)
+        analyze(samples[:-1], "grid", (10, 10), .5, .15, 2)
     with pytest.raises(ValueError, match="kollineare"):
-        analyze([(1, 2, 0), (2, 3, 0), (3, 4, 0)], "Ebene", (0, 0), .5, .15, 2)
+        analyze([(1, 2, 0), (2, 3, 0), (3, 4, 0)], "plane", (0, 0), .5, .15, 2)
 
 
 

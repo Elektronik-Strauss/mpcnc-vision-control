@@ -8,6 +8,7 @@ import cv2 as cv
 import numpy as np
 
 from .devices import capture_api
+from .i18n import tr
 from .vision import marker_tile, SIZE, CROSS_CENTER
 
 
@@ -76,15 +77,15 @@ class Camera:
         try:
             if self.simulation:
                 last_xy = None
-                self.actual = {"Backend": "Simulation", "Breite": cfg["width"], "Höhe": cfg["height"]}
+                self.actual = {"Backend": "Simulation", "width": cfg["width"], "height": cfg["height"]}
             else:
                 capture = cv.VideoCapture(self.index, capture_api(cfg["backend"]))
                 if not capture.isOpened():
-                    raise RuntimeError(f"Kamera „{self.label or self.index}“ konnte nicht geöffnet werden. "
-                                       "Ist sie in einem anderen Programm geöffnet?")
+                    raise RuntimeError(tr("Kamera „{}“ konnte nicht geöffnet werden. Ist sie in einem anderen "
+                                          "Programm geöffnet?").format(self.label or self.index))
                 if sys.platform == "linux":      # uncompressed full HD gives only a few pictures per second
                     capture.set(cv.CAP_PROP_FOURCC, cv.VideoWriter.fourcc(*"MJPG"))
-                self.actual["Kamera"] = self.label or f"Index {self.index}"
+                self.actual["Camera"] = self.label or f"Index {self.index}"
                 self.actual["Index"] = self.index
                 properties = {"width": cv.CAP_PROP_FRAME_WIDTH, "height": cv.CAP_PROP_FRAME_HEIGHT,
                               "fps": cv.CAP_PROP_FPS, "auto_exposure": cv.CAP_PROP_AUTO_EXPOSURE,
@@ -94,7 +95,7 @@ class Camera:
                     value = cfg[key]
                     if value is not None:
                         applied = capture.set(prop, value)
-                        self.actual[f"{key} gesetzt"] = bool(applied)
+                        self.actual[f"{key} applied"] = bool(applied)
                     self.actual[key] = capture.get(prop)
                 self.actual["Backend"] = capture.getBackendName()
             while not self.stop_event.is_set():
@@ -111,7 +112,7 @@ class Camera:
                 else:
                     ok, image = capture.read()
                     if not ok or image is None:
-                        raise RuntimeError("Kein Kamerabild erhalten. USB-Kabel prüfen und Kamera neu starten.")
+                        raise RuntimeError(tr("Kein Kamerabild erhalten. USB-Kabel prüfen und Kamera neu starten."))
                     focus = focus_score(image)
                 with self.condition:
                     self.frames.append((time.monotonic(), image, focus))
@@ -144,7 +145,7 @@ class Camera:
         with self.condition:
             while not self.error and not self.stop_event.is_set():
                 if abort is not None and abort.is_set():
-                    raise RuntimeError("Kameramessung abgebrochen")
+                    raise RuntimeError(tr("Kameramessung abgebrochen"))
                 frames = [(image, focus) for timestamp, image, focus in self.frames if timestamp > start]
                 if len(frames) >= count:
                     return frames
@@ -152,14 +153,14 @@ class Camera:
                 if remaining <= 0:
                     break
                 self.condition.wait(min(remaining, 0.1))
-        raise RuntimeError(self.error or "Zeitüberschreitung bei frischer Bildserie")
+        raise RuntimeError(self.error or tr("Zeitüberschreitung bei frischer Bildserie"))
 
 
 def undistort(image, intrinsics):
     if intrinsics is None:
         return image
     if tuple(intrinsics["size"]) != image.shape[1::-1]:
-        raise ValueError("Die Auflösung passt nicht zur Kalibrierung. Linse neu kalibrieren.")
+        raise ValueError(tr("Die Auflösung passt nicht zur Kalibrierung. Linse neu kalibrieren."))
     return cv.undistort(image, np.asarray(intrinsics["matrix"]), np.asarray(intrinsics["distortion"]))
 
 
@@ -171,13 +172,13 @@ def focus_score(image):
 def read_image(path):
     image = cv.imdecode(np.fromfile(path, dtype=np.uint8), cv.IMREAD_COLOR)
     if image is None:
-        raise ValueError(f"Bilddatei kann nicht gelesen werden: {path}")
+        raise ValueError(tr("Bilddatei kann nicht gelesen werden: {}").format(path))
     return image
 
 
 def write_image(path, image):
     ok, data = cv.imencode(".png", image)
     if not ok:
-        raise ValueError("PNG-Bild konnte nicht kodiert werden")
+        raise ValueError(tr("PNG-Bild konnte nicht kodiert werden"))
     data.tofile(path)
 

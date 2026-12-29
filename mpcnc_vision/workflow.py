@@ -13,6 +13,7 @@ from .controllers.base import LinkError
 from .gcode import Program, ProgramError
 from .geometry import machine_point, rigid_alignment
 
+from .i18n import tr
 from .vision import Detector, aggregate
 
 
@@ -69,16 +70,16 @@ def identify_groups(candidates, hits, plane, spindle_xy):
             results[carrier.id] = samples
     if len(results) != 1:
         if results:
-            raise ValueError("Mehrere Platten im Bild. Platte von Hand wählen.")
-        raise ValueError("Kein bekanntes QR-Etikett erkannt")
+            raise ValueError(tr("Mehrere Platten im Bild. Platte von Hand wählen."))
+        raise ValueError(tr("Kein bekanntes QR-Etikett erkannt"))
     return next(iter(results.items()))
 
 
 def capture_groups(camera, controller, candidates, plane, intrinsics, expected_z=None):
     current = controller.stable_position()
     if expected_z is not None and abs(current[2] - expected_z[0]) > expected_z[1]:
-        raise ValueError(f"Kamera steht nicht auf der kalibrierten Höhe Z {expected_z[0]:.3f} mm "
-                         f"(aktuell {current[2]:.3f} mm)")
+        raise ValueError(tr("Kamera steht nicht auf der kalibrierten Höhe Z {:.3f} mm (aktuell {:.3f} mm)").format(
+                            expected_z[0], current[2]))
     raw = camera.burst(controller.abort)
     controller.expect_position(current, tolerance=0.01)
     hits = inspect_burst(camera, raw, intrinsics, {carrier.precision for carrier in candidates})
@@ -100,15 +101,15 @@ def claim(path, measurement):
             database.execute("INSERT INTO changes VALUES (?, ?, ?, ?)", (measurement.token,
                              measurement.carrier_id, datetime.now(timezone.utc).isoformat(), "begonnen"))
         except sqlite3.IntegrityError as error:
-            raise LinkError("Diese Einmessung wurde schon verwendet. Platte neu nullen.") from error
+            raise LinkError(tr("Diese Einmessung wurde schon verwendet. Platte neu nullen.")) from error
 
 
 def apply_correction(controller, measurement, journal, position_abs, current_work, baseline,
                      *, max_age=300, surface=None):
     if time.monotonic() - measurement.created > max_age:
-        raise ValueError("Die Einmessung ist zu alt. Platte neu nullen.")
+        raise ValueError(tr("Die Einmessung ist zu alt. Platte neu nullen."))
     if surface is not None and not surface.accepted:
-        raise ValueError("Höhenmessung außerhalb der Toleranz")
+        raise ValueError(tr("Höhenmessung außerhalb der Toleranz"))
     correction = measurement.alignment
     desired = dict(zip("XY", (a-b for a, b in zip(position_abs, correction.origin))))
     if surface is not None:
@@ -145,11 +146,11 @@ def realign_program(path, alignment, output_dir=None, beside_source=True):
     work zero set at that time (plate origin) must still hold in the sender."""
     from .controllers.base import ProgramCheckError, rotation_matrix, write_aligned
     if is_aligned_output(path):
-        raise ValueError("Das ist schon eine ausgerichtete Datei. Bitte die ungedrehte CAM-Datei wählen.")
+        raise ValueError(tr("Das ist schon eine ausgerichtete Datei. Bitte die ungedrehte CAM-Datei wählen."))
     try:
         program = Program(path)
     except (ProgramError, UnicodeDecodeError) as error:
-        raise ValueError(f"CNC-Programm nicht verwendbar: {error}") from error
+        raise ValueError(tr("CNC-Programm nicht verwendbar: {}").format(error)) from error
     if alignment.linear is not None:
         linear = alignment.linear
         make = lambda source, target: source.transformed(linear, target)

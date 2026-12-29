@@ -18,6 +18,7 @@ import time
 from .controllers.base import AXES, LinkError
 from .controllers.grbl_stream import RX_BUFFER  # noqa: F401  (used by tests)
 from .gcode import Program, ProgramError, arc_centre, arc_points, parse_line
+from .i18n import tr
 
 LOG = logging.getLogger("sender")
 
@@ -48,7 +49,7 @@ class SenderJob:
             if surface is not None:
                 program = program.leveled(surface)
         except (ProgramError, UnicodeDecodeError) as error:
-            raise ValueError(f"CNC-Programm nicht verwendbar: {error}") from error
+            raise ValueError(tr("CNC-Programm nicht verwendbar: {}").format(error)) from error
         self.program = program
         self.summary = program.summary()
         self.end = program.points[-1]
@@ -62,7 +63,7 @@ class SenderJob:
         self.tool = ""          # tool the program starts with, if it names one
         self._prepare(rapid)
         if not self.lines:
-            raise ValueError("Programm enthält keine Befehle")
+            raise ValueError(tr("Programm enthält keine Befehle"))
         self.total_seconds = sum(self.seconds)
 
     def changed(self):
@@ -90,9 +91,9 @@ class SenderJob:
             self.tool = tool
             return
         if not state["absolute"]:
-            refuse("Werkzeugwechsel (M6) nur mit G90")
+            refuse(tr("Werkzeugwechsel (M6) nur mit G90"))
         if state["place"][2] <= 0:
-            refuse("Werkzeugwechsel (M6), während der Fräser im Material steht")
+            refuse(tr("Werkzeugwechsel (M6), während der Fräser im Material steht"))
         restore = [f"F{state['feed']:g}"] if state["feed"] else []
         if state["spindle"]:
             restore.append(state["spindle"] + (f"S{state['speed']:g}" if state["speed"] else ""))
@@ -106,7 +107,7 @@ class SenderJob:
                  "absolute": True, "place": None, "spindle": "", "speed": 0.0, "fresh": False}
 
         def refuse(text):
-            raise ValueError(f"Zeile {self.program.numbers[state['number'] - 1]}: {text}")
+            raise ValueError(tr("Zeile {}: {}").format(self.program.numbers[state['number'] - 1], text))
 
         def emit(raw, block):
             state["number"] += 1
@@ -119,7 +120,7 @@ class SenderJob:
             state["tool"] = tools[-1] if tools else state["tool"]
             if "M6" in codes or ("M0" in codes and state["tool"] != state["changed"]):
                 if block is not None:
-                    refuse("Werkzeugwechsel (M6) und Fahrt in einer Zeile")
+                    refuse(tr("Werkzeugwechsel (M6) und Fahrt in einer Zeile"))
                 self._tool_change(raw, words, state, refuse)
                 words = [(l, v) for l, v in words if f"{l}{float(v):g}" not in ("M6", "M0")]
             words = [(l, v) for l, v in words if l != "T"]
@@ -128,9 +129,9 @@ class SenderJob:
             for letter, value in words:
                 code = f"{letter}{float(value):g}"
                 if letter not in LETTERS:
-                    refuse(f"{letter}{value} wird nicht unterstützt")
+                    refuse(tr("{}{} wird nicht unterstützt").format(letter, value))
                 if (letter == "G" and code not in G_OK) or (letter == "M" and code not in M_OK):
-                    refuse(f"{code} wird nicht unterstützt")
+                    refuse(tr("{} wird nicht unterstützt").format(code))
                 if letter == "F":
                     state["feed"] = float(value)
                 if code in ("M2", "M30"):
@@ -149,7 +150,7 @@ class SenderJob:
                 state["cut"] = state["cut"] or (block["motion"] != "G0" and all(block["known"]))
             text = "".join(f"{letter}{value}" for letter, value in words)
             if len(text) > MAX_LINE:
-                refuse("Zeile zu lang")
+                refuse(tr("Zeile zu lang"))
             seconds = 0.0
             if block is None:
                 if any(l == "G" and float(v) == 4 for l, v in words):
@@ -164,14 +165,14 @@ class SenderJob:
         try:
             self.program._walk(emit)
         except ProgramError as error:
-            raise ValueError(f"CNC-Programm nicht verwendbar: {error}") from error
+            raise ValueError(tr("CNC-Programm nicht verwendbar: {}").format(error)) from error
 
     def _move(self, block, index, state, rapid, refuse):
         motion, start, end = block["motion"], block["start"], block["end"]
         if motion not in ("G0", "G1", "G2", "G3"):
-            refuse("Antastfahrt im Programm wird nicht unterstützt")
+            refuse(tr("Antastfahrt im Programm wird nicht unterstützt"))
         if motion != "G0" and not (state["feed"] and state["feed"] > 0):
-            refuse("Vorschub F fehlt")
+            refuse(tr("Vorschub F fehlt"))
         if state["first"] is None:
             state["first"] = block
             self.moves_xy_first = "X" in block["axis_words"] or "Y" in block["axis_words"]
@@ -185,7 +186,7 @@ class SenderJob:
             r0, r1 = math.dist(start[:2], centre), math.dist(end[:2], centre)
             gap = abs(r0 - r1)
             if r0 < 1e-6 or gap > 0.5 or (gap > 0.005 and gap > 0.001 * r0):   # GRBL error:33
-                refuse("Bogen passt nicht zum Endpunkt")
+                refuse(tr("Bogen passt nicht zum Endpunkt"))
             points = arc_points(start, end, centre, clockwise, tolerance=0.05, longest=5.0)
         length, last = 0.0, start
         for point in points:
@@ -301,12 +302,12 @@ class Sender:
     def start(self, client, job, resume=False):
         """Run ``job`` up to the next tool change, or go on after one."""
         if self.running:
-            raise ValueError("Es läuft schon ein Programm")
+            raise ValueError(tr("Es läuft schon ein Programm"))
         if not client.armed or client.abort.is_set():
-            raise LinkError("Schreib- und Fahrfreigabe fehlt")
+            raise LinkError(tr("Schreib- und Fahrfreigabe fehlt"))
         change = self.waiting() if resume else None
         if resume and (change is None or job is not self.job):
-            raise ValueError("Kein Werkzeugwechsel offen")
+            raise ValueError(tr("Kein Werkzeugwechsel offen"))
         self.client, self.job = client, job
         self.first = change.index if change else 0
         self.resumed = change
@@ -348,7 +349,7 @@ class Sender:
         except Exception as error:
             LOG.exception("Echtzeitbefehl nicht gesendet")
             self.client.stop()
-            raise LinkError(f"Verbindung unterbrochen: {error}") from error
+            raise LinkError(tr("Verbindung unterbrochen: {}").format(error)) from error
 
     # -- thread --------------------------------------------------------------------------------
     def _loop(self):
@@ -378,7 +379,7 @@ class Sender:
             self.events.put(("button",))
 
     def _run(self, client):
-        kind, text, lost = "failed", "Unbekannter Fehler", True
+        kind, text, lost = "failed", tr("Unbekannter Fehler"), True
         LOG.info("Programmstart %s (%d Zeilen)", self.job.path, len(self.job.lines))
         try:
             with client.lock:
@@ -399,12 +400,12 @@ class Sender:
             text = str(error)
         except Exception as error:
             LOG.exception("Programmlauf abgebrochen")
-            text = f"Verbindung unterbrochen: {error}"
+            text = tr("Verbindung unterbrochen: {}").format(error)
         if kind == "failed" and lost:
             client.stop()
         if kind == "done" and self.change:
             kind = "change"
-            text = "Werkzeugwechsel" + (f": {self.change.tool}" if self.change.tool else "")
+            text = tr("Werkzeugwechsel") + (f": {self.change.tool}" if self.change.tool else "")
             client.zeroed.discard("Z")          # the next tool has another length
             self.change_at = (client, tuple(client.wco[:2]))
         else:
@@ -423,14 +424,14 @@ def start_problems(client, job, limits=None):
     """Reasons why the program must not start now. Empty list: ready."""
     problems = []
     if client is None or not client.checked or client.abort.is_set():
-        return ["Steuerung verbinden"]
+        return [tr("Steuerung verbinden")]
     if not client.armed:
-        problems.append("Fahren freigeben")
+        problems.append(tr("Fahren freigeben"))
     if job is None:
-        problems.append("Programm wählen")
+        problems.append(tr("Programm wählen"))
     missing = [axis for axis in AXES if axis not in client.zeroed]
     if missing:
-        problems.append(f"{', '.join(missing)} noch nicht genullt")
+        problems.append(tr("{} noch nicht genullt").format(', '.join(missing)))
     if job is None or missing:
         return problems
     if limits is not None:
@@ -438,7 +439,7 @@ def start_problems(client, job, limits=None):
             low = client.wco[index] + job.summary[f"MIN {axis}"]
             high = client.wco[index] + job.summary[f"MAX {axis}"]
             if low < limits.minimum[index] or high > limits.maximum[index]:
-                problems.append(f"Programm verlässt den Fahrbereich in {axis}")
+                problems.append(tr("Programm verlässt den Fahrbereich in {}").format(axis))
     return problems
 
 
@@ -446,11 +447,11 @@ def start_warnings(client, job, report, aligned_for_zero):
     """Things that are unusual but can be right. The operator confirms them once with a second press."""
     warnings = []
     if job.moves_xy_first and report is not None and report["work"][2] < 1.0:
-        warnings.append("Programm fährt zuerst in X/Y, die Spitze steht aber tief. Erst Z hochfahren.")
+        warnings.append(tr("Programm fährt zuerst in X/Y, die Spitze steht aber tief. Erst Z hochfahren."))
     if "-ausgerichtet-" in job.path.stem and not aligned_for_zero:
-        warnings.append("Diese Datei wurde nicht mit der jetzigen Nullung ausgerichtet.")
+        warnings.append(tr("Diese Datei wurde nicht mit der jetzigen Nullung ausgerichtet."))
     if job.summary["MIN Z"] >= 0:
-        warnings.append("Programm fährt nie unter Z0, es würde nur in der Luft fräsen.")
+        warnings.append(tr("Programm fährt nie unter Z0, es würde nur in der Luft fräsen."))
     return warnings
 
 

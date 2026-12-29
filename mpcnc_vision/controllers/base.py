@@ -14,6 +14,7 @@ import time
 from pathlib import Path
 
 from ..gcode import Program, ProgramError
+from ..i18n import tr
 
 LOG = logging.getLogger("controller")
 AXES = "XYZ"
@@ -26,7 +27,7 @@ class LinkError(RuntimeError):
 
 def argument(value):
     if not math.isfinite(value):
-        raise ValueError("Nicht endlicher Befehlsparameter")
+        raise ValueError(tr("Nicht endlicher Befehlsparameter"))
     return f"{value:.5f}"
 
 
@@ -60,8 +61,8 @@ def write_aligned(loaded, linear, make, output_dir=None, beside_source=True, tol
         output_dir.mkdir(parents=True, exist_ok=True)
         target = output_dir / name
         rotated = make(loaded, target)
-        note = (f"Ordner der Originaldatei nicht beschreibbar ({source.parent}). "
-                f"Datei liegt deshalb im App-Ordner.")
+        note = (tr("Ordner der Originaldatei nicht beschreibbar ({}). Datei liegt deshalb im App-Ordner.").format(
+                   source.parent))
     before, after = loaded.summary(), rotated.summary()
     (a, b), (c, d) = linear
 
@@ -81,7 +82,7 @@ def write_aligned(loaded, linear, make, output_dir=None, beside_source=True, tol
         index += 1
     if not ok:
         target.unlink(missing_ok=True)
-        raise ProgramCheckError("Programmverdrehung konnte nicht bestätigt werden")
+        raise ProgramCheckError(tr("Programmverdrehung konnte nicht bestätigt werden"))
     LOG.info("Ausgerichtetes Programm geschrieben: %s", target)
     return rotated, note
 
@@ -95,7 +96,7 @@ class Controller:
     """Base of all controllers. ``can`` names the features the user interface may offer."""
 
     CAN = frozenset()        # of: move, jog, zero, probe, stream, inputs, switches, feed, rapid, spindle
-    firmware = "Steuerung"
+    firmware = tr("Steuerung")
     gentle_stop = True       # STOPP during a program ends it at once and keeps the position
 
     def can(self, feature):
@@ -188,7 +189,7 @@ class Controller:
 
     def _guard(self):
         if self.abort.is_set():
-            raise LinkError("Sitzung gesperrt. Neu verbinden.")
+            raise LinkError(tr("Sitzung gesperrt. Neu verbinden."))
 
     def position(self):
         with self.lock:
@@ -201,30 +202,30 @@ class Controller:
         with self.lock:
             state, _ = self.status()
             if state != "Idle":
-                self._fail(f"Maschine nicht im Stillstand ({state})")
+                self._fail(tr("Maschine nicht im Stillstand ({})").format(state))
             first = self.position()
             time.sleep(0.10)
             second = self.position()
             if math.dist(first, second) > tolerance:
-                self._fail("Position instabil. Messung oder Fahrt abgebrochen.")
+                self._fail(tr("Position instabil. Messung oder Fahrt abgebrochen."))
             return second
 
     def arm(self):
         if not self.checked or self.abort.is_set():
-            raise LinkError("Erst einen erfolgreichen Lesetest durchführen")
+            raise LinkError(tr("Erst einen erfolgreichen Lesetest durchführen"))
         self.stable_position()
         self.armed = True
 
     def expect_position(self, expected, tolerance=0.03):
         current = self.stable_position()
         if math.dist(current, expected) > tolerance:
-            self._fail(f"Sollposition {expected}, gemessen {current}. Sitzung gesperrt.")
+            self._fail(tr("Sollposition {}, gemessen {}. Sitzung gesperrt.").format(expected, current))
         return current
 
     def _write(self, line, timeout=None):
         """Send a line that moves the machine or changes it. Only after "Fahren freigeben"."""
         if not self.armed:
-            raise LinkError("Schreib- und Fahrfreigabe fehlt")
+            raise LinkError(tr("Schreib- und Fahrfreigabe fehlt"))
         return self._command(line, timeout)
 
     def _motion_timeout(self, distance, feed):
@@ -241,14 +242,14 @@ class Controller:
             if state == "Idle":
                 return
             if state not in ("Run", "Jog"):
-                self._fail(f"Fahrt unterbrochen ({state})")
+                self._fail(tr("Fahrt unterbrochen ({})").format(state))
             time.sleep(0.05)
-        self._fail("Fahrt nicht rechtzeitig beendet")
+        self._fail(tr("Fahrt nicht rechtzeitig beendet"))
 
     def move_machine(self, axis, target, limits, feed):
         with self.lock:
             if self.relative:
-                raise ValueError("Einzelfahrten nur vor dem Ausrichten")
+                raise ValueError(tr("Einzelfahrten nur vor dem Ausrichten"))
             current = self.stable_position()
             if axis == "Z" and target == limits.clearance and current[2] >= target:
                 return current
@@ -257,7 +258,7 @@ class Controller:
             expected[index] = target
             limits.check_move(current, expected)
             if not 0 < feed <= limits.max_feed:
-                raise ValueError("Vorschub außerhalb der freigegebenen Grenzen")
+                raise ValueError(tr("Vorschub außerhalb der freigegebenen Grenzen"))
             self.moving = True
             try:
                 self.send_move({axis: target}, feed)
@@ -268,13 +269,13 @@ class Controller:
 
     def _jog_target(self, delta, feed, limits, max_step):
         if not self.armed:
-            raise LinkError("Schreib- und Fahrfreigabe fehlt")
+            raise LinkError(tr("Schreib- und Fahrfreigabe fehlt"))
         if set(delta) - set(AXES) or not delta or not all(math.isfinite(v) for v in delta.values()):
-            raise ValueError("Ungültige Tipprichtung")
+            raise ValueError(tr("Ungültige Tipprichtung"))
         if not 0 < math.sqrt(sum(v * v for v in delta.values())) <= max_step:
-            raise ValueError(f"Tippschritt ungültig (höchstens {max_step:g} mm)")
+            raise ValueError(tr("Tippschritt ungültig (höchstens {:g} mm)").format(max_step))
         if not 0 < feed <= (limits.max_feed if limits else 3000):
-            raise ValueError("Vorschub außerhalb der freigegebenen Grenzen")
+            raise ValueError(tr("Vorschub außerhalb der freigegebenen Grenzen"))
         current = self.stable_position()
         expected = [c + delta.get(axis, 0.0) for axis, c in zip(AXES, current)]
         return current, expected
@@ -292,7 +293,7 @@ class Controller:
         with self.lock:
             _, expected = self._jog_target(delta, feed, limits, 100)
             if not self._inside(expected, limits):
-                raise ValueError("Ziel liegt außerhalb des freigegebenen Fahrbereichs")
+                raise ValueError(tr("Ziel liegt außerhalb des freigegebenen Fahrbereichs"))
             self.moving = True
             try:
                 self.send_jog(delta, feed)
@@ -331,13 +332,13 @@ class Controller:
         with self.lock:
             length = math.sqrt(sum(v * v for v in direction.values()))
             if not length:
-                raise ValueError("Ungültige Tipprichtung")
+                raise ValueError(tr("Ungültige Tipprichtung"))
             unit = {axis: value / length for axis, value in direction.items()}
             current, _ = self._jog_target({a: v * 0.001 for a, v in unit.items()}, feed, limits, 100)
             self.jog_plan = {"unit": unit, "feed": float(feed), "limits": limits, "end": list(current)}
             if self._jog_room(current, unit, limits) <= 0.01:
                 self.jog_plan = None
-                raise ValueError("Rand des freigegebenen Fahrbereichs erreicht")
+                raise ValueError(tr("Rand des freigegebenen Fahrbereichs erreicht"))
             first = max(feed / 60.0 * self.JOG_LEAD, 0.5) if reach is None else float(reach)
             self.moving = True
             try:
@@ -374,17 +375,17 @@ class Controller:
         """Straight XY move at the current Z in machine coordinates (camera travel), read back."""
         with self.lock:
             if self.relative:
-                raise ValueError("Kamerafahrten nur vor dem Ausrichten")
+                raise ValueError(tr("Kamerafahrten nur vor dem Ausrichten"))
             if not self.armed:
-                raise LinkError("Schreib- und Fahrfreigabe fehlt")
+                raise LinkError(tr("Schreib- und Fahrfreigabe fehlt"))
             if not all(math.isfinite(v) for v in target) or not 0 < feed <= (limits.max_feed if limits else 3000):
-                raise ValueError("Ungültiges Fahrziel oder Vorschub")
+                raise ValueError(tr("Ungültiges Fahrziel oder Vorschub"))
             current = self.stable_position()
             expected = (float(target[0]), float(target[1]), current[2])
             if not self._inside(expected, limits):
-                raise ValueError("Ziel liegt außerhalb des freigegebenen Fahrbereichs")
+                raise ValueError(tr("Ziel liegt außerhalb des freigegebenen Fahrbereichs"))
             if math.dist(current[:2], expected[:2]) > 1500:
-                raise ValueError("Fahrweg unplausibel lang")
+                raise ValueError(tr("Fahrweg unplausibel lang"))
             self.moving = True
             try:
                 self.send_move({"X": expected[0], "Y": expected[1]}, feed)
@@ -399,7 +400,7 @@ class Controller:
             self.expect_position(expected_before)
             expected = tuple(values.get(axis, current) for axis, current in zip(AXES, expected_before))
             if not values:
-                raise ValueError("Keine Achsen zum Setzen angegeben")
+                raise ValueError(tr("Keine Achsen zum Setzen angegeben"))
             self.send_zero(values)
             if {"X", "Y"} & set(values):
                 self.switches = {}       # they were taught for the old zero
@@ -413,7 +414,7 @@ class Controller:
         Works in machine and in work display, checked against the read-back offset."""
         with self.lock:
             if not values or set(values) - set(AXES) or not all(math.isfinite(v) for v in values.values()):
-                raise ValueError("Keine Achsen zum Nullen angegeben")
+                raise ValueError(tr("Keine Achsen zum Nullen angegeben"))
             self.stable_position()
             self.send_zero(values)
             if {"X", "Y"} & set(values):
@@ -421,7 +422,7 @@ class Controller:
             _, machine = self.status()
             for index, axis in enumerate(AXES):
                 if axis in values and abs(machine[index] - self.wco[index] - values[axis]) > 0.01:
-                    self._fail(f"Nullpunkt {axis} wurde von der Steuerung nicht übernommen")
+                    self._fail(tr("Nullpunkt {} wurde von der Steuerung nicht übernommen").format(axis))
             self.zeroed |= set(values)
             return self.position()
 
@@ -435,7 +436,7 @@ class Controller:
         """Drive over X0/Y0 for a visual check: Z up to at least ``height`` (work), then XY."""
         with self.lock:
             if self.zeroed != set(AXES):
-                raise ValueError("Erst X, Y und Z nullen")
+                raise ValueError(tr("Erst X, Y und Z nullen"))
             self.stable_position()
             _, machine = self.status()
             rise = height - (machine[2] - self.wco[2])
@@ -447,22 +448,22 @@ class Controller:
         with self.lock:
             absolute = self.stable_position()
             if not self.armed:
-                raise LinkError("Schreib- und Fahrfreigabe fehlt")
+                raise LinkError(tr("Schreib- und Fahrfreigabe fehlt"))
             self.relative = True
             return absolute, self.stable_position()
 
     def program(self):
         if self.output is None and self.loaded is None:
-            raise LinkError("Kein Programm geladen")
+            raise LinkError(tr("Kein Programm geladen"))
         return (self.output or self.loaded).summary()
 
     def load_program(self, path):
         if not self.armed:
-            raise LinkError("Schreib- und Fahrfreigabe fehlt")
+            raise LinkError(tr("Schreib- und Fahrfreigabe fehlt"))
         try:
             self.loaded, self.output = Program(path), None
         except (ProgramError, UnicodeDecodeError) as error:
-            raise ValueError(f"CNC-Programm nicht verwendbar: {error}") from error
+            raise ValueError(tr("CNC-Programm nicht verwendbar: {}").format(error)) from error
         return self.program()
 
     def rotate_program(self, angle_clockwise, baseline, tolerance=0.03):
@@ -480,12 +481,12 @@ class Controller:
     def _write_program(self, baseline, tolerance, linear, make):
         with self.lock:
             if not self.armed:
-                raise LinkError("Schreib- und Fahrfreigabe fehlt")
+                raise LinkError(tr("Schreib- und Fahrfreigabe fehlt"))
             if self.loaded is None:
-                raise LinkError("Kein Programm geladen")
+                raise LinkError(tr("Kein Programm geladen"))
             before = self.loaded.summary()
             if any(abs(before[key] - baseline[key]) > tolerance for key in baseline):
-                self._fail("Programm hat sich seit der Prüfung geändert")
+                self._fail(tr("Programm hat sich seit der Prüfung geändert"))
             try:
                 self.output, self.output_note = write_aligned(self.loaded, linear, make, self.output_dir,
                                                               self.beside_source, tolerance)
@@ -509,17 +510,18 @@ class Controller:
         for key, value in (("travel", travel), ("feed", feed), ("slow_feed", slow_feed)):
             low, high = PROBE_LIMITS[key]
             if not (math.isfinite(value) and low <= value <= high):
-                raise ValueError(f"Antastwert {key} außerhalb {low:g} bis {high:g}")
+                raise ValueError(tr("Antastwert {} außerhalb {:g} bis {:g}").format(key, low, high))
         if slow_feed > feed:
-            raise ValueError("Langsamer Vorschub darf nicht größer sein als der schnelle")
+            raise ValueError(tr("Langsamer Vorschub darf nicht größer sein als der schnelle"))
         with self.lock:
             if self.relative:
-                raise ValueError("Antasten nur vor dem Ausrichten (Maschinenkoordinaten)")
+                raise ValueError(tr("Antasten nur vor dem Ausrichten (Maschinenkoordinaten)"))
             if not self.armed:
-                raise LinkError("Schreib- und Fahrfreigabe fehlt")
+                raise LinkError(tr("Schreib- und Fahrfreigabe fehlt"))
             start = self.stable_position()
             if self.probe_triggered():
-                raise ValueError("Sensor meldet schon Kontakt. Fräser hochfahren oder Einstellung Öffner/Schließer prüfen.")
+                raise ValueError(tr("Sensor meldet schon Kontakt. Fräser hochfahren oder Einstellung "
+                                    "Öffner/Schließer prüfen."))
             wz = self.wco[2]
 
             def search(from_z, distance, rate):
@@ -535,14 +537,16 @@ class Controller:
             first = search(start[2], travel, feed)
             here = self.stable_position()
             if abs(here[2] - first) > 0.2:
-                self._fail(f"Position nach dem Antasten ({here[2]:.3f}) passt nicht zur Kontaktstelle ({first:.3f})")
+                self._fail(tr("Position nach dem Antasten ({:.3f}) passt nicht zur Kontaktstelle ({:.3f})").format(
+                              here[2], first))
             self.jog_step({"Z": backoff}, max(feed, 100.0))
             if self.probe_triggered():
-                self._fail("Sensor löst nach dem Freifahren nicht. Sensor klemmt oder ist falsch eingestellt.")
+                self._fail(tr("Sensor löst nach dem Freifahren nicht. Sensor klemmt oder ist falsch eingestellt."))
             second = search(first + backoff, backoff + 1.0, slow_feed)
             if abs(second - first) > 0.3:
                 self.jog_step({"Z": max(0.5, start[2] - self.stable_position()[2])}, max(feed, 100.0))
-                self._fail(f"Zwei Antastungen weichen {abs(second - first):.3f} mm ab. Sensor oder Fräser prüfen.")
+                self._fail(tr("Zwei Antastungen weichen {:.3f} mm ab. Sensor oder Fräser prüfen.").format(
+                              abs(second - first)))
             rise = start[2] - self.stable_position()[2]
             if rise > 0.01:
                 self.jog_step({"Z": rise}, max(feed, 100.0))
@@ -556,15 +560,15 @@ class Controller:
         X/Y show 0 there, or zero them there if GRBL restarted when gSender connected."""
         with self.lock:
             if not self.armed:
-                raise LinkError("Schreib- und Fahrfreigabe fehlt")
+                raise LinkError(tr("Schreib- und Fahrfreigabe fehlt"))
             if not all(math.isfinite(v) for v in target) or not 0 < feed <= 3000:
-                raise ValueError("Ungültiges Fahrziel oder Vorschub")
+                raise ValueError(tr("Ungültiges Fahrziel oder Vorschub"))
             state, machine = self.status()
             if state != "Idle":
-                self._fail(f"Maschine nicht im Stillstand ({state})")
+                self._fail(tr("Maschine nicht im Stillstand ({})").format(state))
             goal = (self.wco[0] + float(target[0]), self.wco[1] + float(target[1]))
             if math.dist(machine[:2], goal) > 1500:
-                raise ValueError("Fahrweg unplausibel lang")
+                raise ValueError(tr("Fahrweg unplausibel lang"))
             self.moving = True
             try:
                 self.send_move({"X": goal[0], "Y": goal[1]}, feed)
@@ -573,5 +577,5 @@ class Controller:
                 self.moving = False
             _, after = self.status()
             if math.dist(after[:2], goal) > 0.03:
-                self._fail(f"Sollposition {goal}, gemessen {after[:2]}. Sitzung gesperrt.")
+                self._fail(tr("Sollposition {}, gemessen {}. Sitzung gesperrt.").format(goal, after[:2]))
             return self.position()

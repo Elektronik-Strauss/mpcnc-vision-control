@@ -4,11 +4,12 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFormLayout, QGrid
 
 from .devices import list_ports
 from .features import FEATURES
+from .i18n import tr
 from .widgets import info
 
 CONTROLLER_NAMES = {
-    "grbl": ("GRBL, grblHAL, FluidNC", "Auch Grbl_ESP32, µCNC, GRBL-Mega und andere Steuerungen mit GRBL 1.1."),
-    "marlin": ("Marlin", "3D-Drucker-Steuerungen mit Marlin 1.1.9 oder 2.x."),
+    "grbl": ("GRBL, grblHAL, FluidNC", tr("Auch Grbl_ESP32, µCNC, GRBL-Mega und andere Steuerungen mit GRBL 1.1.")),
+    "marlin": ("Marlin", tr("3D-Drucker-Steuerungen mit Marlin 1.1.9 oder 2.x.")),
 }
 BAUDS = (115200, 250000, 500000, 230400, 57600, 38400, 19200, 9600)
 
@@ -26,28 +27,28 @@ class LinkForm(QWidget):
             self.controller.setItemData(self.controller.count() - 1, tip, 3)      # tooltip
         self.port = QComboBox()
         self.port.setEditable(True)
-        self.port.lineEdit().setPlaceholderText("automatisch")
-        self.port.setToolTip("USB-Anschluss oder Netzwerkadresse, z. B. 192.168.0.20:23")
+        self.port.lineEdit().setPlaceholderText(tr("automatisch"))
+        self.port.setToolTip(tr("USB-Anschluss oder Netzwerkadresse, z. B. 192.168.0.20:23"))
         self.port.setMinimumContentsLength(14)
         self.port_row = QWidget()
         line = QHBoxLayout(self.port_row)
         line.setContentsMargins(0, 0, 0, 0)
         line.addWidget(self.port, 1)
-        search = QPushButton("Suchen")
+        search = QPushButton(tr("Suchen"))
         search.clicked.connect(self.scan)
         line.addWidget(search)
         self.baud = QComboBox()
-        self.baud.setToolTip("GRBL 115200, Marlin meist 115200 oder 250000. Im Netzwerk ohne Bedeutung.")
+        self.baud.setToolTip(tr("GRBL 115200, Marlin meist 115200 oder 250000. Im Netzwerk ohne Bedeutung."))
         for value in BAUDS:
             self.baud.addItem(str(value), value)
-        self.allow = QCheckBox("Die App darf die Maschine bewegen")
+        self.allow = QCheckBox(tr("Die App darf die Maschine bewegen"))
         self.hint = QLabel()
         self.hint.setObjectName("hint")
         self.hint.setWordWrap(True)
-        form.addRow("Steuerung", self.controller)
+        form.addRow(tr("Steuerung"), self.controller)
         form.addRow("", self.hint)
-        form.addRow("Anschluss", self.port_row)
-        form.addRow("Baudrate", self.baud)
+        form.addRow(tr("Anschluss"), self.port_row)
+        form.addRow(tr("Baudrate"), self.baud)
         form.addRow("", self.allow)
         self.controller.currentIndexChanged.connect(self.changed)
         self.load(link)
@@ -117,24 +118,24 @@ class SetupDialog(QDialog):
         super().__init__(window)
         from .pages import card
         self.window = window
-        self.setWindowTitle("Einrichtung")
+        self.setWindowTitle(tr("Einrichtung"))
         self.setMinimumWidth(560)
         layout = QVBoxLayout(self)
-        frame, box = card("Womit steuerst du deine Maschine?")
+        frame, box = card(tr("Womit steuerst du deine Maschine?"))
         layout.addWidget(frame)
         self.link = LinkForm(window.link_cfg | ({"allow_real_writes": True} if first else {}))
         box.addWidget(self.link)
-        frame, box = card("Was möchtest du benutzen?")
+        frame, box = card(tr("Was möchtest du benutzen?"))
         layout.addWidget(frame)
         self.features = FeatureForm(window.features, columns=2)
         box.addWidget(self.features)
-        text = QLabel("Alles lässt sich später unter „Einstellungen“ ändern.")
+        text = QLabel(tr("Alles lässt sich später unter „Einstellungen“ ändern."))
         text.setObjectName("hint")
         layout.addWidget(text)
         line = QHBoxLayout()
         layout.addLayout(line)
         line.addStretch()
-        done = QPushButton("Fertig")
+        done = QPushButton(tr("Fertig"))
         done.setObjectName("primary")
         done.setDefault(True)
         done.clicked.connect(lambda: window.guard(self.finish))

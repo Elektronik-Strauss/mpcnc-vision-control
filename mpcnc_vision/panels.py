@@ -6,6 +6,7 @@ from PySide6.QtCore import QEvent, QObject, QPoint, QRect, Qt
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QPushButton, QToolButton, QVBoxLayout, QWidget
 
+from .i18n import tr
 from .store import read, save
 
 
@@ -34,7 +35,7 @@ class Panel(QObject):
         self.button = QToolButton()
         self.button.setText("⧉")
         self.button.setObjectName("detach")
-        self.button.setToolTip("In eigenes Fenster herausziehen, zum Beispiel auf einen zweiten Bildschirm")
+        self.button.setToolTip(tr("In eigenes Fenster herausziehen, zum Beispiel auf einen zweiten Bildschirm"))
         self.button.clicked.connect(lambda: self.attach() if self.floating else self.detach())
         line.addWidget(self.button)
         handle.setCursor(Qt.CursorShape.OpenHandCursor)
@@ -66,11 +67,11 @@ class Panel(QObject):
         self.limits = self.frame.minimumWidth(), self.frame.maximumWidth()
         self.place = QWidget(parent)
         line = QHBoxLayout(self.place)
-        text = QLabel(f"{self.title}: eigenes Fenster")
+        text = QLabel(tr("{}: eigenes Fenster").format(self.title))
         text.setObjectName("hint")
         text.setWordWrap(True)
         line.addWidget(text, 1)
-        back = QPushButton("Zurückholen")
+        back = QPushButton(tr("Zurückholen"))
         back.clicked.connect(self.attach)
         line.addWidget(back)
         self.swap(parent, self.frame, self.place)

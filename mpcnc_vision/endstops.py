@@ -11,6 +11,8 @@ Z switch or another firmware and would raise an alarm whenever a switch is touch
 import logging
 import math
 
+from .i18n import tr
+
 AXES = ("X", "Y")
 REPEAT = 0.1           # mm, two slow touches must agree
 TEACH_REACH = 30.0     # mm searched when teaching
@@ -29,11 +31,11 @@ class SwitchError(ValueError):
 
 def ready(client, taught=False):
     if client.settings.get(21):
-        raise SwitchError("Der Endschalter-Alarm der Steuerung ist an. $21=0 einstellen und neu verbinden.")
+        raise SwitchError(tr("Der Endschalter-Alarm der Steuerung ist an. $21=0 einstellen und neu verbinden."))
     if not client.armed:
-        raise SwitchError("Erst rechts „Fahren freigeben“ drücken")
+        raise SwitchError(tr("Erst rechts „Fahren freigeben“ drücken"))
     if taught and set(client.switches) != set(AXES):
-        raise SwitchError("Endschalter erst einlernen")
+        raise SwitchError(tr("Endschalter erst einlernen"))
 
 
 def speed(client, axis, limit):
@@ -46,8 +48,8 @@ def _free(client, axis):
     """Leave a pressed switch and go 1 mm further."""
     away = -client.switch_side[axis]
     if client.seek(axis, away, 6.0, SEARCH, pressed=False) is None:
-        raise SwitchError(f"Endschalter {axis} bleibt gedrückt. Klemmt er, oder ist es ein Öffner? "
-                          "Dann $5 umstellen.")
+        raise SwitchError(tr("Endschalter {} bleibt gedrückt. Klemmt er, oder ist es ein Öffner? Dann $5 umstellen.").format(
+                             axis))
     client.jog_step({axis: float(away)}, SEARCH)
 
 
@@ -69,19 +71,19 @@ def _touch(client, axis, reach, expected=None):
         else:
             found = None
         if found is None and client.seek(axis, side, reach, speed(client, axis, SEARCH)) is None:
-            raise SwitchError(f"Endschalter {axis} auf {reach:.0f} mm nicht gefunden. Angeschlossen, verschoben, "
-                              "oder sind viele Schritte verloren?")
+            raise SwitchError(tr("Endschalter {} auf {:.0f} mm nicht gefunden. Angeschlossen, verschoben, oder "
+                                 "sind viele Schritte verloren?").format(axis, reach))
         _free(client, axis)
     places = []
     for _ in range(2):
         place = client.seek(axis, side, 6.0, speed(client, axis, FINE))
         if place is None:
-            raise SwitchError(f"Endschalter {axis} beim langsamen Antasten nicht wiedergefunden.")
+            raise SwitchError(tr("Endschalter {} beim langsamen Antasten nicht wiedergefunden.").format(axis))
         places.append(place[index])
         _free(client, axis)
     if abs(places[0] - places[1]) > REPEAT:
-        raise SwitchError(f"Endschalter {axis} schaltet ungenau ({abs(places[0] - places[1]):.2f} mm Unterschied). "
-                          "Sitzt er fest?")
+        raise SwitchError(tr("Endschalter {} schaltet ungenau ({:.2f} mm Unterschied). Sitzt er fest?").format(
+                             axis, abs(places[0] - places[1])))
     middle = sum(places) / 2
     rest = middle - side * PULL_OFF - client.report()["machine"][index]
     if -side * rest > 0.01:
@@ -103,7 +105,7 @@ def teach(client, height):
     ready(client)
     with client.lock:
         if not set(AXES) <= client.zeroed:
-            raise SwitchError("Erst X und Y nullen, dann die Endschalter einlernen")
+            raise SwitchError(tr("Erst X und Y nullen, dann die Endschalter einlernen"))
         _rise(client, height)
         found = {axis: _touch(client, axis, TEACH_REACH) for axis in AXES}
         client.switches = {axis: found[axis] - client.wco[i] for i, axis in enumerate(AXES)}
@@ -116,7 +118,7 @@ def check(client, height):
     ready(client, taught=True)
     with client.lock:
         if not set(AXES) <= client.zeroed:
-            raise SwitchError("X und Y sind nicht genullt")
+            raise SwitchError(tr("X und Y sind nicht genullt"))
         _rise(client, height)
         result = {}
         for index, axis in enumerate(AXES):

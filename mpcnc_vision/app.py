@@ -10,18 +10,24 @@ from PySide6.QtCore import QLockFile, QTimer
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from . import __version__
+from . import __version__, i18n
+from .i18n import tr
 from .paths import data_dir
-from .theme import apply_light_theme
-from .ui import MainWindow
 
 
 def main():
+    # The language has to be known before the other modules are imported.
+    first = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    first.add_argument("--data-dir", type=Path, default=data_dir())
+    i18n.setup(first.parse_known_args()[0].data_dir)
+    from .theme import apply_light_theme
+    from .ui import MainWindow
+
     parser = argparse.ArgumentParser(description="MPCNC Vision Control")
-    parser.add_argument("--data-dir", type=Path, default=data_dir(), help="Ordner für Einstellungen und Platten")
+    parser.add_argument("--data-dir", type=Path, default=data_dir(), help=tr("Ordner für Einstellungen und Platten"))
     parser.add_argument("--demo", action="store_true",
-                        help="Ausprobieren ohne Hardware: Kamera und Maschine simuliert")
-    parser.add_argument("--smoke", action="store_true", help="Automatischer Durchlauf ohne Hardware (für Tests)")
+                        help=tr("Ausprobieren ohne Hardware: Kamera und Maschine simuliert"))
+    parser.add_argument("--smoke", action="store_true", help=tr("Automatischer Durchlauf ohne Hardware (für Tests)"))
     parser.add_argument("--version", action="version", version=__version__)
     args = parser.parse_args()
     args.data_dir.mkdir(parents=True, exist_ok=True)
@@ -36,14 +42,14 @@ def main():
     instance.setStaleLockTime(0)
     if not instance.tryLock(0):
         if not args.smoke:
-            QMessageBox.warning(None, "MPCNC Vision Control", "Das Programm ist schon geöffnet.")
+            QMessageBox.warning(None, "MPCNC Vision Control", tr("Das Programm ist schon geöffnet."))
         return 2
     try:
         window = MainWindow(args.data_dir, demo=args.demo, smoke=args.smoke)
     except Exception as error:
         logging.exception("Programmstart fehlgeschlagen")
         if not args.smoke:
-            QMessageBox.critical(None, "Programmstart fehlgeschlagen", str(error))
+            QMessageBox.critical(None, tr("Programmstart fehlgeschlagen"), str(error))
         return 2
     window.show()
     if args.smoke:
@@ -72,9 +78,9 @@ def main():
                     window.guard(window.prepare_work)
                 elif stage == 4 and window.mode == "REL":
                     window.guard(window.apply)
-                elif stage == 5 and "Nullpunkt gesetzt" in window.summary.text() and window.reuse is not None:
+                elif stage == 5 and tr("Nullpunkt gesetzt") in window.summary.text() and window.reuse is not None:
                     window.guard(lambda: window.realign(window.carrier().program))
-                elif stage == 6 and "Nullpunkt unverändert" in window.summary.text():
+                elif stage == 6 and tr("Nullpunkt unverändert") in window.summary.text():
                     print("GUI-Simulation erfolgreich: A/B/C, Höhenwert, Programm, REL, XYZ, Drehung und "
                           "weiteres Programm mit gemerkter Nullung.", flush=True)
                     app.exit(0)

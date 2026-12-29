@@ -27,6 +27,7 @@ from .controllers.marlin import Marlin
 from .controllers.transport import open_transport
 from .controllers.grbl_sim import GrblSimulator
 from .geometry import plane_at, sheet_transform, signed_area
+from .i18n import tr
 from .photo import (PlatePhoto, apply, field, load_photo, scan_positions, segments, shifted, view_matrix,
                     visible)
 from .plate_teach import camera_distance, image_centre, taught_geometry
@@ -52,7 +53,7 @@ from .workflow import (apply_correction, capture_groups, inspect_burst, is_align
 LOG = logging.getLogger(__name__)
 SPINDLE_TAG = "spindel"
 ASSETS = Path(__file__).resolve().parent / "assets"
-DEMO = Carrier("demo", "Demo-Platte", [140, 80], DEMO_IDS,
+DEMO = Carrier("demo", tr("Demo-Platte"), [140, 80], DEMO_IDS,
                DEMO_REFERENCE.tolist(), [84, 95], str(ASSETS / "demo.nc"),
                {"minimum": [0, 0, 0], "maximum": [280, 220, 80], "clearance": 35,
                 "max_feed": 480, "margin": 1, "keepouts": [[[160, 100, 1], [190, 130, 45]]]},
@@ -99,7 +100,7 @@ class MainWindow(QMainWindow):
         self.last_watch = time.monotonic()
         self.pool = QThreadPool(self)
         self.pool.setMaxThreadCount(1)
-        self.position_text = "Verbindung ausstehend"
+        self.position_text = tr("Verbindung ausstehend")
         self.setWindowTitle(f"MPCNC Vision Control · {__version__}")
         self.resize(1240, 830)
         app = QApplication.instance()
@@ -118,22 +119,22 @@ class MainWindow(QMainWindow):
         header.addStretch(1)
         self.source = QComboBox()
         self.source.setMinimumWidth(280)
-        self.source.setToolTip("Kamera für Livebild und Messung")
+        self.source.setToolTip(tr("Kamera für Livebild und Messung"))
         self.source.activated.connect(lambda _: self.guard(self.camera_selected))
         if self.simulation:
-            demo_label = QLabel("DEMO · Kamera und Maschine simuliert")
+            demo_label = QLabel(tr("DEMO · Kamera und Maschine simuliert"))
             demo_label.setStyleSheet("color: #8e3439; font-weight: bold;")
             header.addWidget(demo_label)
             self.source.setVisible(False)
         else:
-            header.addWidget(QLabel("Kamera"))
+            header.addWidget(QLabel(tr("Kamera")))
         header.addWidget(self.source)
-        self.rescan = button("Kameras suchen", lambda: self.guard(self.scan_cameras))
+        self.rescan = button(tr("Kameras suchen"), lambda: self.guard(self.scan_cameras))
         self.rescan.setVisible(not self.simulation)
         header.addWidget(self.rescan)
-        stop = button("STOPP", self.abort)
+        stop = button(tr("STOPP"), self.abort)
         stop.setObjectName("abort")
-        stop.setToolTip("Hält die Maschine an. Ersetzt nicht den Not-Aus.")
+        stop.setToolTip(tr("Hält die Maschine an. Ersetzt nicht den Not-Aus."))
         header.addWidget(stop)
         body = QHBoxLayout()
         root.addLayout(body, 1)
@@ -155,12 +156,12 @@ class MainWindow(QMainWindow):
         self.sender_page = SenderPage(self)
         self.add_page("Sender", self.sender_page, "sender")
         self.carrier_page = CarrierPage(self)
-        self.add_page("Platten", self.carrier_page)
+        self.add_page(tr("Platten"), self.carrier_page)
         self.height = HeightPanel(self)
-        self.add_page("Höhe messen", self.height, "height_map")
+        self.add_page(tr("Höhe messen"), self.height, "height_map")
         self.calibration_tab()
         self.settings_page = SettingsPage(self)
-        self.add_page("Einstellungen", self.settings_page)
+        self.add_page(tr("Einstellungen"), self.settings_page)
         self.diagnostic_tab()
         self.nav.setCurrentRow(0)
         self.footer = note("")
@@ -247,27 +248,27 @@ class MainWindow(QMainWindow):
     def machine_panel(self):
         """Right side: everything needed to connect, release and move the machine. Visible on every page."""
         side = QVBoxLayout()
-        frame, box = card("Maschine")
+        frame, box = card(tr("Maschine"))
         frame.setFixedWidth(270)
-        self.panels.add("machine", "Maschine", frame, frame.title, frame.head)
+        self.panels.add("machine", tr("Maschine"), frame, frame.title, frame.head)
         side.addWidget(frame)
-        self.machine_state = QLabel("Getrennt")
+        self.machine_state = QLabel(tr("Getrennt"))
         self.machine_state.setObjectName("state")
         box.addWidget(self.machine_state)
         self.side_position = QLabel("X –\nY –\nZ –")
         self.side_position.setObjectName("xyz")
         box.addWidget(self.side_position)
-        self.connect_button = big_button(self, "Verbinden", self.toggle_connection)
-        self.motion_button = big_button(self, "Fahren freigeben", self.toggle_motion, primary=True)
+        self.connect_button = big_button(self, tr("Verbinden"), self.toggle_connection)
+        self.motion_button = big_button(self, tr("Fahren freigeben"), self.toggle_motion, primary=True)
         box.addWidget(self.connect_button)
         box.addWidget(self.motion_button)
         self.side_jog = JogPanel(self)
         box.addWidget(self.side_jog)
-        self.side_more = more_menu(self, "Mehr …", [
-            ("Position neu lesen", self.read_position),
-            ("Z auf sichere Höhe", lambda: self.move("Z")),
-            ("Maschinen-X anfahren …", lambda: self.move("X")),
-            ("Maschinen-Y anfahren …", lambda: self.move("Y")),
+        self.side_more = more_menu(self, tr("Mehr …"), [
+            (tr("Position neu lesen"), self.read_position),
+            (tr("Z auf sichere Höhe"), lambda: self.move("Z")),
+            (tr("Maschinen-X anfahren …"), lambda: self.move("X")),
+            (tr("Maschinen-Y anfahren …"), lambda: self.move("Y")),
         ])
         box.addWidget(self.side_more)
         side.addStretch()
@@ -298,7 +299,7 @@ class MainWindow(QMainWindow):
 
     def production(self):
         page = QWidget()
-        self.add_page("Fräsen", page)
+        self.add_page(tr("Fräsen"), page)
         row = QHBoxLayout(page)
         steps = QVBoxLayout()
         row.addLayout(steps, 2)
@@ -319,7 +320,7 @@ class MainWindow(QMainWindow):
                 self.gate(feature, frame)
             return box
 
-        box = step("Platte", "Welche Platte liegt auf der Maschine? Mit QR-Etikett wird sie beim Nullen erkannt.")
+        box = step(tr("Platte"), tr("Welche Platte liegt auf der Maschine? Mit QR-Etikett wird sie beim Nullen erkannt."))
         self.tray = narrow_combo()
         self.nest = narrow_combo()
         self.tray.currentIndexChanged.connect(self.carrier_changed)
@@ -328,62 +329,62 @@ class MainWindow(QMainWindow):
         self.nest_row = QWidget()
         nest_line = QHBoxLayout(self.nest_row)
         nest_line.setContentsMargins(0, 0, 0, 0)
-        nest_line.addWidget(QLabel("Aufnahme"))
+        nest_line.addWidget(QLabel(tr("Aufnahme")))
         nest_line.addWidget(self.nest, 1)
         box.addWidget(self.nest_row)
 
-        box = step("Platte nullen", "Kamera ungefähr über Kreuz A fahren. Den Rest misst die App selbst.")
+        box = step(tr("Platte nullen"), tr("Kamera ungefähr über Kreuz A fahren. Den Rest misst die App selbst."))
         line = QHBoxLayout()
         box.addLayout(line)
-        line.addWidget(big_button(self, "Platte nullen", lambda: self.open_plate_window("null"), primary=True), 1)
-        auto = QAction("Platte am QR-Code erkennen", self)
+        line.addWidget(big_button(self, tr("Platte nullen"), lambda: self.open_plate_window("null"), primary=True), 1)
+        auto = QAction(tr("Platte am QR-Code erkennen"), self)
         auto.setCheckable(True)
         auto.setChecked(True)
         auto.toggled.connect(self.auto_id.setChecked)
         menu = more_menu(self, "…", [
-            ("Mit QR-Etikett einmessen", lambda: self.collect(False), "labels"),
-            ("Nullung verwerfen", self.reset_measurement),
+            (tr("Mit QR-Etikett einmessen"), lambda: self.collect(False), "labels"),
+            (tr("Nullung verwerfen"), self.reset_measurement),
         ])
         menu.menu().addAction(self.gate("labels", auto))
         line.addWidget(menu)
 
-        box = step("Z antasten", "Tastplatte auf das Werkstück legen, Klemme an den Fräser, Fräser darüber fahren. "
-                                 "Nach jedem Werkzeugwechsel wiederholen.", "touch_plate")
+        box = step(tr("Z antasten"), tr("Tastplatte auf das Werkstück legen, Klemme an den Fräser, Fräser darüber "
+                                    "fahren. Nach jedem Werkzeugwechsel wiederholen."), "touch_plate")
         self.z_label = QLabel("–")
         self.z_label.setObjectName("hint")
         self.z_label.setWordWrap(True)
         box.addWidget(self.z_label)
         line = QHBoxLayout()
         box.addLayout(line)
-        line.addWidget(big_button(self, "Z antasten", lambda: self.probe_sensor(), primary=True), 1)
+        line.addWidget(big_button(self, tr("Z antasten"), lambda: self.probe_sensor(), primary=True), 1)
         line.addWidget(more_menu(self, "…", [
-            ("Tastplatte testen", lambda: self.test_sensor(False)),
-            ("Dicke der Tastplatte …", self.set_probe_thickness),
-            ("Antastung verwerfen", self.clear_sensor),
+            (tr("Tastplatte testen"), lambda: self.test_sensor(False)),
+            (tr("Dicke der Tastplatte …"), self.set_probe_thickness),
+            (tr("Antastung verwerfen"), self.clear_sensor),
         ]))
 
-        box = step("Programm ausrichten", "Schreibt das Programm passend zur Lage der Platte und setzt den Nullpunkt. "
-                                          "Die Originaldatei bleibt unverändert.")
+        box = step(tr("Programm ausrichten"), tr("Schreibt das Programm passend zur Lage der Platte und setzt den "
+                                             "Nullpunkt. Die Originaldatei bleibt unverändert."))
         self.program_label = QLabel("–")
         self.program_label.setObjectName("hint")
         self.program_label.setWordWrap(True)
         box.addWidget(self.program_label)
-        self.use_z = QCheckBox("Z0 aus „Höhe messen“")
-        self.use_z.setToolTip("Statt der Tastplatte die Werte der Seite „Höhe messen“ verwenden")
+        self.use_z = QCheckBox(tr("Z0 aus „Höhe messen“"))
+        self.use_z.setToolTip(tr("Statt der Tastplatte die Werte der Seite „Höhe messen“ verwenden"))
         box.addWidget(self.gate("height_map", self.use_z))
         line = QHBoxLayout()
         box.addLayout(line)
-        line.addWidget(big_button(self, "Ausrichten", self.align_all, primary=True), 1)
-        zero = big_button(self, "Zum Nullpunkt", self.go_to_zero)
-        zero.setToolTip("Fährt die Spindel in X/Y über den Nullpunkt, Z bleibt.")
+        line.addWidget(big_button(self, tr("Ausrichten"), self.align_all, primary=True), 1)
+        zero = big_button(self, tr("Zum Nullpunkt"), self.go_to_zero)
+        zero.setToolTip(tr("Fährt die Spindel in X/Y über den Nullpunkt, Z bleibt."))
         line.addWidget(zero)
         line.addWidget(more_menu(self, "…", [
-            ("Weiteres Programm, gleiche Nullung …", self.realign),
-            ("Gemerkte Nullung vergessen", self.forget_reuse),
+            (tr("Weiteres Programm, gleiche Nullung …"), self.realign),
+            (tr("Gemerkte Nullung vergessen"), self.forget_reuse),
             None,
-            ("Einzelschritt: Programm laden und prüfen", self.load_program, "expert"),
-            ("Einzelschritt: Werkstückkoordinaten", self.prepare_work, "expert"),
-            ("Einzelschritt: Korrektur anwenden", self.apply, "expert"),
+            (tr("Einzelschritt: Programm laden und prüfen"), self.load_program, "expert"),
+            (tr("Einzelschritt: Werkstückkoordinaten"), self.prepare_work, "expert"),
+            (tr("Einzelschritt: Korrektur anwenden"), self.apply, "expert"),
         ]))
 
         self.reuse = None   # last successful alignment, for further programs without nulling again
@@ -393,7 +394,7 @@ class MainWindow(QMainWindow):
         self.reuse_label = note("")
         self.reuse_label.setObjectName("hint")
         reuse_line.addWidget(self.reuse_label, 1)
-        reuse_line.addWidget(big_button(self, "Weiteres Programm …", self.realign))
+        reuse_line.addWidget(big_button(self, tr("Weiteres Programm …"), self.realign))
         self.reuse_row.setVisible(False)
         box.addWidget(self.reuse_row)
 
@@ -401,17 +402,18 @@ class MainWindow(QMainWindow):
         self.summary.setObjectName("result")
         steps.addWidget(self.summary)
         steps.addStretch()
-        frame, right = card("Livebild")
+        frame, right = card(tr("Livebild"))
         row.addWidget(frame, 3)
-        self.show_program = QCheckBox("Programm einblenden")
-        self.show_program.setToolTip("Zeichnet das Fräsprogramm dorthin, wo es fräsen wird. Nach „Platte nullen“ oder "
-                                     "wenn X und Y genullt sind.")
+        self.show_program = QCheckBox(tr("Programm einblenden"))
+        self.show_program.setToolTip(tr("Zeichnet das Fräsprogramm dorthin, wo es fräsen wird. Nach „Platte "
+                                        "nullen“ oder wenn X und Y genullt sind."))
         self.show_program.setChecked(self.camera_cfg["overlay"])
         self.show_program.toggled.connect(self.overlay_changed)
         frame.head.addWidget(self.show_program)
-        self.panels.add("live", "Livebild", frame, frame.title, frame.head)
+        self.panels.add("live", tr("Livebild"), frame, frame.title, frame.head)
         self.live = LiveImage()
-        self.live.clicked.connect(lambda x, y: self.status(f"Bildkoordinate u={x:.2f} px, v={y:.2f} px"))
+        self.live.clicked.connect(lambda x, y: self.status(tr("Bildkoordinate u={:.2f} px, v={:.2f} px").format(
+                                                              x, y)))
         right.addWidget(self.live, 1)
         self.camera_info = note("")
         self.camera_info.setObjectName("hint")
@@ -419,47 +421,47 @@ class MainWindow(QMainWindow):
 
     def calibration_tab(self):
         page = QWidget()
-        self.add_page("Kalibrieren", page)
+        self.add_page(tr("Kalibrieren"), page)
         layout = QVBoxLayout(page)
-        intro = QLabel("Einmalig. Wiederholen, wenn Kamera, Halter, Fokus oder Auflösung geändert wurden.")
+        intro = QLabel(tr("Einmalig. Wiederholen, wenn Kamera, Halter, Fokus oder Auflösung geändert wurden."))
         intro.setObjectName("hint")
         intro.setWordWrap(True)
         layout.addWidget(intro)
-        frame, box = card("Kamera zur Spindel", "Misst, wo die Kamera neben der Spindel sitzt. Dauert etwa zwei Minuten. "
-                          "Du brauchst nur ein Kreuz auf dem Tisch.")
+        frame, box = card(tr("Kamera zur Spindel"), tr("Misst, wo die Kamera neben der Spindel sitzt. Dauert etwa zwei "
+                                                   "Minuten. Du brauchst nur ein Kreuz auf dem Tisch."))
         layout.addWidget(frame)
         line = QHBoxLayout()
         box.addLayout(line)
         self.cross_state = QLabel("")
         self.cross_state.setObjectName("state")
         line.addWidget(self.cross_state, 1)
-        line.addWidget(big_button(self, "Starten", self.open_spindle_window, primary=True))
+        line.addWidget(big_button(self, tr("Starten"), self.open_spindle_window, primary=True))
         self.cal_steps = []
-        frame, box = card("Linse (optional)", "Gleicht die Verzerrung der Linse mit einem gedruckten Schachbrett aus. "
-                          "Danach „Kamera zur Spindel“ wiederholen.")
+        frame, box = card(tr("Linse (optional)"), tr("Gleicht die Verzerrung der Linse mit einem gedruckten "
+                                                 "Schachbrett aus. Danach „Kamera zur Spindel“ wiederholen."))
         layout.addWidget(frame)
         line = QHBoxLayout()
         box.addLayout(line)
         state = QLabel("")
         state.setObjectName("state")
         line.addWidget(state, 1)
-        line.addWidget(big_button(self, "Starten", self.guided_intrinsics))
+        line.addWidget(big_button(self, tr("Starten"), self.guided_intrinsics))
         self.cal_steps.append(state)
         line = QHBoxLayout()
         layout.addLayout(line)
-        line.addWidget(big_button(self, "Kreuze drucken (PDF)", self.cross_sheet))
-        line.addWidget(big_button(self, "Schachbrett drucken (PDF)", self.chessboard_pdf))
+        line.addWidget(big_button(self, tr("Kreuze drucken (PDF)"), self.cross_sheet))
+        line.addWidget(big_button(self, tr("Schachbrett drucken (PDF)"), self.chessboard_pdf))
         line.addStretch()
-        line.addWidget(more_menu(self, "Experte …", [
-            ("Kamera zur Spindel mit Einrichtmarker", self.guided_plane, "expert"),
-            ("Kamera mit gelerntem Kreuz A einer Platte", self.calibrate_cross, "expert"),
-            ("Einrichtmarker drucken (PDF)", self.print_pack, "expert"),
-            ("Linse aus Bilddateien berechnen", self.calibrate_intrinsics, "expert"),
-            ("Messebene aus CSV-Dateien", self.calibrate_plane, "expert"),
-            ("Markerpixel messen", self.calibration_pixels, "expert"),
-            ("Entzerrtes Bild speichern", lambda: self.snapshot(True), "expert"),
+        line.addWidget(more_menu(self, tr("Experte …"), [
+            (tr("Kamera zur Spindel mit Einrichtmarker"), self.guided_plane, "expert"),
+            (tr("Kamera mit gelerntem Kreuz A einer Platte"), self.calibrate_cross, "expert"),
+            (tr("Einrichtmarker drucken (PDF)"), self.print_pack, "expert"),
+            (tr("Linse aus Bilddateien berechnen"), self.calibrate_intrinsics, "expert"),
+            (tr("Messebene aus CSV-Dateien"), self.calibrate_plane, "expert"),
+            (tr("Markerpixel messen"), self.calibration_pixels, "expert"),
+            (tr("Entzerrtes Bild speichern"), lambda: self.snapshot(True), "expert"),
         ]))
-        self.cal_details = QCheckBox("Messwerte anzeigen")
+        self.cal_details = QCheckBox(tr("Messwerte anzeigen"))
         layout.addWidget(self.cal_details)
         self.cal_summary = note("")
         self.cal_summary.setObjectName("hint")
@@ -476,17 +478,17 @@ class MainWindow(QMainWindow):
         guided = [p for p in data.get("planes", []) if p.get("method") == "geführt"]
         if guided:
             plane = guided[-1]
-            self.cross_state.setText(f"✓ erledigt · Kontrolle {plane.get('control_mm', 0):.3f} mm")
+            self.cross_state.setText(tr("✓ erledigt · Kontrolle {:.3f} mm").format(plane.get('control_mm', 0)))
         else:
-            self.cross_state.setText("noch offen")
+            self.cross_state.setText(tr("noch offen"))
         if lens and lens.get("method") == "kreuz":
-            self.cal_steps[0].setText("nicht gemacht")
+            self.cal_steps[0].setText(tr("nicht gemacht"))
         else:
-            self.cal_steps[0].setText(f"✓ erledigt · {lens['rms_px']:.2f} px" if lens else "nicht gemacht")
+            self.cal_steps[0].setText(tr("✓ erledigt · {:.2f} px").format(lens['rms_px']) if lens else tr("nicht gemacht"))
 
     def diagnostic_tab(self):
         page = QWidget()
-        self.add_page("Diagnose", page)
+        self.add_page(tr("Diagnose"), page)
         layout = QVBoxLayout(page)
         self.connection = note("")
         self.connection.setObjectName("result")
@@ -494,16 +496,16 @@ class MainWindow(QMainWindow):
         line = QHBoxLayout()
         layout.addLayout(line)
         actions = [
-            ("Kamera", [("Kamerawerte anzeigen", self.camera_diagnostics),
-                        ("Rohbild speichern", lambda: self.snapshot(False))]),
+            (tr("Kamera"), [(tr("Kamerawerte anzeigen"), self.camera_diagnostics),
+                        (tr("Rohbild speichern"), lambda: self.snapshot(False))]),
         ]
         if self.simulation:
-            actions.append(("Simulator", [("Fehler auslösen", self.inject_failure)]))
+            actions.append(("Simulator", [(tr("Fehler auslösen"), self.inject_failure)]))
         for title, items in actions:
             line.addWidget(more_menu(self, f"{title} …", items))
         line.addStretch()
-        line.addWidget(big_button(self, "Ordner öffnen", self.open_folder))
-        line.addWidget(big_button(self, "Protokoll laden", self.show_log))
+        line.addWidget(big_button(self, tr("Ordner öffnen"), self.open_folder))
+        line.addWidget(big_button(self, tr("Protokoll laden"), self.show_log))
         self.log_view = QPlainTextEdit()
         self.log_view.setReadOnly(True)
         layout.addWidget(self.log_view, 1)
@@ -514,7 +516,7 @@ class MainWindow(QMainWindow):
 
     def guard(self, callback):
         if self.job is not None:
-            self.status("Bitte warten, die Maschine ist noch beschäftigt.")
+            self.status(tr("Bitte warten, die Maschine ist noch beschäftigt."))
             return
         try:
             callback()
@@ -526,7 +528,7 @@ class MainWindow(QMainWindow):
 
     def submit(self, operation, accepted, *, visible=True):
         if visible and self.program_running():     # would grey out the pause button
-            raise ValueError("Ein Programm läuft. Erst abbrechen oder das Ende abwarten.")
+            raise ValueError(tr("Ein Programm läuft. Erst abbrechen oder das Ende abwarten."))
         if visible:
             self.source.setEnabled(False)
             self.rescan.setEnabled(False)
@@ -554,7 +556,7 @@ class MainWindow(QMainWindow):
         self.finish_job()
         if self.link is not None and self.link.abort.is_set():
             self.reset_measurement()
-            self.status("Sitzung gesperrt. Neu verbinden.")
+            self.status(tr("Sitzung gesperrt. Neu verbinden."))
             return
         self.guard(lambda: self.job_accepted(value))
 
@@ -565,7 +567,7 @@ class MainWindow(QMainWindow):
             self.reset_measurement()
         self.status(message)
         if self.job_visible and not self.smoke:
-            QMessageBox.warning(self, "Aktion abgebrochen", message)
+            QMessageBox.warning(self, tr("Aktion abgebrochen"), message)
 
     def ask(self, title, prompt):
         return QMessageBox.question(self, title, prompt, defaultButton=QMessageBox.StandardButton.No
@@ -582,7 +584,7 @@ class MainWindow(QMainWindow):
         self.scan_cameras(restart=False)
         QTimer.singleShot(0, self.first_steps)
         self.restart_camera()
-        self.status("Bereit. Rechts „Verbinden“ drücken.")
+        self.status(tr("Bereit. Rechts „Verbinden“ drücken."))
 
     def first_steps(self):
         """First start: controller and functions, then the camera."""
@@ -608,10 +610,10 @@ class MainWindow(QMainWindow):
         try:
             current = resolve_index(self.camera_cfg, self.devices)
         except RuntimeError:
-            self.source.addItem(f"{self.camera_cfg['device_name']} · nicht angeschlossen", None)
+            self.source.addItem(tr("{} · nicht angeschlossen").format(self.camera_cfg['device_name']), None)
             current = None
         if not self.camera_cfg["device_name"]:
-            self.source.insertItem(0, "Bitte Kamera wählen …", None)
+            self.source.insertItem(0, tr("Bitte Kamera wählen …"), None)
             self.source.setCurrentIndex(0)
         elif current is None:
             self.source.setCurrentIndex(self.source.count() - 1)
@@ -622,7 +624,7 @@ class MainWindow(QMainWindow):
             self.settings_page.show_cameras()
         if restart:
             self.restart_camera()
-            self.status(f"{len(self.devices)} Kamera(s) gefunden.")
+            self.status(tr("{} Kamera(s) gefunden.").format(len(self.devices)))
 
     def watch_camera(self):
         """Every 3 s: if the chosen camera gives no picture, look whether it is plugged in (again) and
@@ -661,19 +663,19 @@ class MainWindow(QMainWindow):
             self.camera_retry = now
             self.devices = devices
             self.scan_cameras(restart=True)
-            self.status(f"Kamera „{wanted}“ erkannt und gestartet.")
+            self.status(tr("Kamera „{}“ erkannt und gestartet.").format(wanted))
         elif changed:
             self.scan_cameras(restart=False)
 
     def choose_camera(self):
         if not self.devices:
-            raise ValueError("Keine Kamera gefunden. Kamera anschließen und „Kameras suchen“ drücken.")
+            raise ValueError(tr("Keine Kamera gefunden. Kamera anschließen und „Kameras suchen“ drücken."))
         offered = [(index, name) for index, name in self.devices if name not in self.camera_cfg["hidden"]]
         if not offered:
-            raise ValueError("Alle gefundenen Kameras sind unter Einstellungen ausgeblendet.")
+            raise ValueError(tr("Alle gefundenen Kameras sind unter Einstellungen ausgeblendet."))
         labels = [name for _, name in offered]
-        selected, ok = QInputDialog.getItem(self, "Kamera wählen",
-                                            "Welche Kamera sitzt an der Maschine?",
+        selected, ok = QInputDialog.getItem(self, tr("Kamera wählen"),
+                                            tr("Welche Kamera sitzt an der Maschine?"),
                                             labels, len(labels) - 1, False)
         if ok:
             self.use_camera(offered[labels.index(selected)][0])
@@ -695,9 +697,9 @@ class MainWindow(QMainWindow):
         self.save_config()
         self.scan_cameras()
         if changed and (self.calibration.get("intrinsics") or self.calibration.get("planes")):
-            QMessageBox.information(self, "Kamera gewechselt",
-                                    "Die Kalibrierung gehört zur anderen Kamera. Bitte neu kalibrieren.")
-        self.status(f"Kamera „{name}“ gewählt und gespeichert.")
+            QMessageBox.information(self, tr("Kamera gewechselt"),
+                                    tr("Die Kalibrierung gehört zur anderen Kamera. Bitte neu kalibrieren."))
+        self.status(tr("Kamera „{}“ gewählt und gespeichert.").format(name))
 
     def restart_camera(self):
         if self.camera:
@@ -715,7 +717,7 @@ class MainWindow(QMainWindow):
             self.camera = Camera(dict(self.camera_cfg), True)
         elif not self.camera_cfg["device_name"]:
             self.camera = Camera(dict(self.camera_cfg), False,
-                                 error="Keine Kamera gewählt. Oben rechts auswählen.")
+                                 error=tr("Keine Kamera gewählt. Oben rechts auswählen."))
         else:
             try:
                 index = resolve_index(self.camera_cfg, self.devices)
@@ -737,15 +739,15 @@ class MainWindow(QMainWindow):
         self.plate_pose_state = None
         self.sensor_state = self.sensor_tested = None
         self.reset_measurement()
-        self.position_text = "Getrennt"
+        self.position_text = tr("Getrennt")
 
     def link_required(self, armed=False):
         if self.link is None or not self.link.checked or self.link.abort.is_set():
-            raise ValueError("Erst „Verbinden“ drücken")
+            raise ValueError(tr("Erst „Verbinden“ drücken"))
         if self.program_running():
-            raise ValueError("Ein Programm läuft. Erst abbrechen oder das Ende abwarten.")
+            raise ValueError(tr("Ein Programm läuft. Erst abbrechen oder das Ende abwarten."))
         if armed and not self.link.armed:
-            raise ValueError("Erst „Fahren freigeben“ drücken")
+            raise ValueError(tr("Erst „Fahren freigeben“ drücken"))
         return self.link
 
     def connect_link(self):
@@ -761,7 +763,7 @@ class MainWindow(QMainWindow):
         self.link = Grbl(transport, transport.title, timeout=self.link_cfg["timeout"],
                          move_timeout=self.link_cfg["move_timeout"], output_dir=self.directory / "programme",
                          beside_source=False)  # demo: keep the app's own folder clean
-        self.submit(self.link.connect, lambda position: self.on_position(position, "Verbunden"))
+        self.submit(self.link.connect, lambda position: self.on_position(position, tr("Verbunden")))
 
     def link_options(self):
         cfg = self.link_cfg
@@ -774,22 +776,22 @@ class MainWindow(QMainWindow):
         if not port:
             found = [device for device, _ in list_ports()]
             if len(found) != 1:
-                raise ValueError(("Keine Steuerung am USB gefunden. " if not found else
-                                  f"Mehrere Anschlüsse gefunden: {', '.join(found)}. ")
-                                 + "Anschluss unter „Einstellungen“ wählen.")
+                raise ValueError((tr("Keine Steuerung am USB gefunden. ") if not found else
+                                  tr("Mehrere Anschlüsse gefunden: {}. ").format(', '.join(found)))
+                                 + tr("Anschluss unter „Einstellungen“ wählen."))
             port = found[0]
 
         def open_and_read():
             try:
                 transport = open_transport(port, cfg["baud"])
             except Exception as error:
-                raise LinkError(f"{port} lässt sich nicht öffnen. Ist noch ein anderes Programm mit der "
-                                f"Steuerung verbunden?\n\n{error}") from error
+                raise LinkError(tr("{} lässt sich nicht öffnen. Ist noch ein anderes Programm mit der Steuerung "
+                                   "verbunden?\n\n{}").format(port, error)) from error
             if cfg["controller"] == "marlin":
-                client = Marlin(transport, f"Marlin an {port}", rapid_xy=cfg["rapid_xy"], rapid_z=cfg["rapid_z"],
+                client = Marlin(transport, tr("Marlin an {}").format(port), rapid_xy=cfg["rapid_xy"], rapid_z=cfg["rapid_z"],
                                 **options)
             else:
-                client = Grbl(transport, f"GRBL an {port}", **options)
+                client = Grbl(transport, tr("GRBL an {}").format(port), **options)
             client.switch_side = {"X": cfg["switch_side_x"], "Y": cfg["switch_side_y"]}
             client.switch_tolerance = cfg["switch_tolerance"]
             try:
@@ -801,9 +803,9 @@ class MainWindow(QMainWindow):
         def connected(result):
             client, position = result
             self.link = client
-            text = f"Verbunden mit {client.firmware} {client.version} an {port}."
+            text = tr("Verbunden mit {} {} an {}.").format(client.firmware, client.version, port)
             if client.reset_seen:
-                text += " Steuerung wurde neu gestartet, bitte neu nullen."
+                text += tr(" Steuerung wurde neu gestartet, bitte neu nullen.")
             if client.note:
                 text += f" {client.note}"
             self.on_position(position, text)
@@ -813,7 +815,7 @@ class MainWindow(QMainWindow):
     def disconnect_link(self):
         self.sender_page.idle()
         self.drop_link()
-        self.status("Getrennt. Nach dem nächsten Verbinden neu nullen.")
+        self.status(tr("Getrennt. Nach dem nächsten Verbinden neu nullen."))
 
     def jog_client(self):
         client = self.link_required(armed=True)
@@ -827,17 +829,17 @@ class MainWindow(QMainWindow):
         feed = min(feed, limits.max_feed) if limits else feed
         text = " ".join(f"{axis} {value:+g}" for axis, value in delta.items())
         self.submit(lambda: client.jog_step(delta, feed, limits),
-                    lambda position: self.on_position(position, f"{text} mm gefahren"), visible=False)
+                    lambda position: self.on_position(position, tr("{} mm gefahren").format(text)), visible=False)
 
     def jog_hold_start(self, direction, feed):
         """Start continuous travel. Returns True when the machine was told to move."""
         try:
             if self.job is not None:
-                raise ValueError("Bitte warten, die Maschine ist noch beschäftigt")
+                raise ValueError(tr("Bitte warten, die Maschine ist noch beschäftigt"))
             client, limits = self.jog_client()
             client.jog_start(direction, min(feed, limits.max_feed) if limits else feed, limits)
             self.jog_keep.start(int(client.JOG_TICK * 1000))
-            self.status("Fährt … loslassen zum Anhalten")
+            self.status(tr("Fährt … loslassen zum Anhalten"))
             return True
         except Exception as error:
             self.status(str(error))
@@ -870,7 +872,7 @@ class MainWindow(QMainWindow):
             return
 
         def stopped(position):
-            self.on_position(position, "Angehalten")
+            self.on_position(position, tr("Angehalten"))
             if then is not None:
                 then()
 
@@ -878,7 +880,7 @@ class MainWindow(QMainWindow):
 
     def read_position(self):
         client = self.link_required()
-        self.submit(client.stable_position, lambda position: self.on_position(position, "XYZ gelesen"))
+        self.submit(client.stable_position, lambda position: self.on_position(position, tr("XYZ gelesen")))
 
     def on_position(self, position, label=None):
         self.last_xyz = tuple(position)
@@ -889,9 +891,9 @@ class MainWindow(QMainWindow):
     def confirm_absolute(self):
         self.machine_coordinates()
         if self.mode == "REL":
-            raise ValueError("Bitte neu verbinden")
+            raise ValueError(tr("Bitte neu verbinden"))
         if not self.simulation and not self.confirm_optics.isChecked():
-            raise ValueError("Erst „Fahren freigeben“ drücken")
+            raise ValueError(tr("Erst „Fahren freigeben“ drücken"))
         self.mode = "ABS"
 
     def release_motion(self):
@@ -899,37 +901,37 @@ class MainWindow(QMainWindow):
         client = self.link_required()
         self.machine_coordinates()
         if not self.simulation and not self.link_cfg["allow_real_writes"]:
-            raise ValueError("Unter „Einstellungen“ ist das Bewegen der Maschine ausgeschaltet")
+            raise ValueError(tr("Unter „Einstellungen“ ist das Bewegen der Maschine ausgeschaltet"))
         if not self.simulation and not self.ask(
-                "Fahren freigeben", "Spindel aus, Not-Aus erreichbar, Arbeitsraum frei?"):
+                tr("Fahren freigeben"), tr("Spindel aus, Not-Aus erreichbar, Arbeitsraum frei?")):
             return
         self.confirm_optics.setChecked(True)
         self.mode = "ABS"
-        self.submit(client.arm, lambda _: self.status("Fahren freigegeben."))
+        self.submit(client.arm, lambda _: self.status(tr("Fahren freigegeben.")))
 
     def lock_motion(self):
         self.sender_page.idle()
         if self.link:
             self.link.armed = False
-        self.status("Fahren gesperrt. Lesen bleibt möglich.")
+        self.status(tr("Fahren gesperrt. Lesen bleibt möglich."))
 
     def abort(self):
         if self.program_running() and not self.sender_page.sender.stopping and self.link.gentle_stop:
             # A running program: controlled stop, position and zero stay valid. Pressed again before that is
             # confirmed, or on a firmware that would first finish its planned moves: hard stop as below.
             self.sender_page.stop()
-            self.status("STOPP: Programm wird abgebrochen. Im Zweifel Not-Aus.")
+            self.status(tr("STOPP: Programm wird abgebrochen. Im Zweifel Not-Aus."))
             return
         if self.link:
             self.link.stop()
         self.reset_measurement()
         self.forget_reuse(quiet=True)
-        self.status("STOPP: angehalten und gesperrt. Zum Weiterarbeiten neu verbinden und neu nullen.")
+        self.status(tr("STOPP: angehalten und gesperrt. Zum Weiterarbeiten neu verbinden und neu nullen."))
 
     def carrier(self):
         key = self.tray.currentData()
         if key is None:
-            raise ValueError("Platte wählen oder unter „Platten“ anlegen")
+            raise ValueError(tr("Platte wählen oder unter „Platten“ anlegen"))
         return DEMO if self.simulation else self.carriers[key]
 
     def refresh_carriers(self, select=None):
@@ -940,7 +942,7 @@ class MainWindow(QMainWindow):
         ordered = sorted(source, key=lambda row: row.name)
         for carrier in ordered:
             self.tray.addItem(f"{carrier.name} [{carrier.id}]", carrier.id)
-        self.tray.setPlaceholderText("" if ordered else "Neue Platte unter „Platten“ anlegen")
+        self.tray.setPlaceholderText("" if ordered else tr("Neue Platte unter „Platten“ anlegen"))
         if ordered:
             self.tray.setCurrentIndex(max(0, self.tray.findData(former)))
         self.tray.blockSignals(False)
@@ -950,13 +952,13 @@ class MainWindow(QMainWindow):
     def carrier_changed(self, *_):
         self.nest.blockSignals(True)
         self.nest.clear()
-        self.nest.addItem("Hauptaufnahme", None)
+        self.nest.addItem(tr("Hauptaufnahme"), None)
         if self.tray.currentData() is not None:
             carrier = self.carrier()
             for name in carrier.nests:
                 self.nest.addItem(name, name)
-            self.program_label.setText(f"Programm: {Path(carrier.program).name}" if carrier.program
-                                       else "Noch kein Programm. Unter „Platten“ eine Datei wählen.")
+            self.program_label.setText(tr("Programm: {}").format(Path(carrier.program).name) if carrier.program
+                                       else tr("Noch kein Programm. Unter „Platten“ eine Datei wählen."))
         else:
             carrier = None
             self.program_label.setText("–")
@@ -979,28 +981,29 @@ class MainWindow(QMainWindow):
     def update_summary(self):
         self.update_z_state()
         if not self.measurement:
-            self.summary.setText("Platte noch nicht genullt")
+            self.summary.setText(tr("Platte noch nicht genullt"))
             return
         alignment = self.measurement.alignment
-        z = "ausstehend"
+        z = tr("ausstehend")
         if self.height.surface is not None:
             z = f"{self.height.surface.zero_z-self.carrier().nominal_z:+.3f} mm"
             if not self.height.surface.accepted:
-                z += " (gesperrt)"
-        self.summary.setText(f"{self.carrier().name}\n"
-                             f"ΔX {alignment.translation[0]:+.3f} mm · ΔY {alignment.translation[1]:+.3f} mm\n"
-                             f"ΔZ {z} · Winkel {alignment.angle:+.3f}°\n"
-                             f"Restfehler {alignment.residual_c:.3f} mm · Abstandsfehler {alignment.distance_error:.3f} mm"
-                             + (f"\n{'Mit Kreuz D' if alignment.crosses == 4 else 'Maschine ausgeglichen'}: Streckung {alignment.stretch[0] * 100:+.3f} % / "
-                                f"{alignment.stretch[1] * 100:+.3f} % · Schiefe {alignment.skew:+.3f}°"
+                z += tr(" (gesperrt)")
+        self.summary.setText(tr("{}\nΔX {:+.3f} mm · ΔY {:+.3f} mm\nΔZ {} · Winkel {:+.3f}°\nRestfehler {:.3f} mm "
+                                "· Abstandsfehler {:.3f} mm").format(
+                                self.carrier().name, alignment.translation[0], alignment.translation[1], z,
+                                alignment.angle, alignment.residual_c, alignment.distance_error)
+                             + (tr("\n{}: Streckung {:+.3f} % / {:+.3f} % · Schiefe {:+.3f}°").format(
+                                   tr("Mit Kreuz D") if alignment.crosses == 4 else tr("Maschine ausgeglichen"),
+                                   alignment.stretch[0] * 100, alignment.stretch[1] * 100, alignment.skew)
                                 if alignment.linear is not None else ""))
 
     def require_measurement(self):
         if self.measurement is None or self.measurement.carrier_id != self.carrier().id:
-            raise ValueError("Erst „Platte nullen“")
+            raise ValueError(tr("Erst „Platte nullen“"))
         if time.monotonic() - self.measurement.created > self.link_cfg["measurement_max_age"]:
             self.reset_measurement()
-            raise ValueError("Die Nullung ist zu alt. Platte neu nullen.")
+            raise ValueError(tr("Die Nullung ist zu alt. Platte neu nullen."))
         return self.measurement
 
     # -- camera nulling and teaching, relative to the current machine position -------------------
@@ -1014,10 +1017,10 @@ class MainWindow(QMainWindow):
         guided = [item for item in self.calibration.get("planes", []) if item.get("method") == "geführt"]
         if self.simulation:
             if self.camera is None or self.camera.plane is None:
-                raise ValueError("Kamerasimulation startet noch")
+                raise ValueError(tr("Kamerasimulation startet noch"))
             return None, self.camera.plane
         if not guided:
-            raise ValueError("Zuerst unter „Kalibrieren“ die „Kamera zur Spindel“ einmessen")
+            raise ValueError(tr("Zuerst unter „Kalibrieren“ die „Kamera zur Spindel“ einmessen"))
         self.check_calibration_camera()
         return intrinsics, guided[-1]
 
@@ -1167,11 +1170,11 @@ class MainWindow(QMainWindow):
         carrier = self.carrier()
         pose = self.plate_pose(carrier)
         if pose is None:
-            raise ValueError("Erst „Platte nullen“")
+            raise ValueError(tr("Erst „Platte nullen“"))
         intrinsics, _ = self.camera_plane()
         here = self.machine_xyz()
         if here is None:
-            raise ValueError("Position wird gelesen …")
+            raise ValueError(tr("Position wird gelesen …"))
         size = (self.camera_cfg["width"], self.camera_cfg["height"])
         view = self.camera_view(here[2])
         points = np.array([*carrier.references, carrier.origin], float)
@@ -1184,8 +1187,8 @@ class MainWindow(QMainWindow):
         limits = Limits(**carrier.limits) if carrier.limits else None
         feed = min(self.link_cfg["camera_feed"], limits.max_feed) if limits else self.link_cfg["camera_feed"]
         if not self.simulation and not self.ask(
-                "Platte fotografieren", f"Die Maschine fährt auf der jetzigen Höhe {len(places)} Stellen ab. "
-                "Weg frei und Spindel aus?"):
+                tr("Platte fotografieren"), tr("Die Maschine fährt auf der jetzigen Höhe {} Stellen ab. Weg frei und "
+                                           "Spindel aus?").format(len(places))):
             return
         offset = apply(view, [image_centre(self.camera)])[0]
         plate = np.eye(3)
@@ -1195,7 +1198,7 @@ class MainWindow(QMainWindow):
         def run():
             photo, skipped = PlatePhoto(low, high), 0
             for number, place in enumerate(places, 1):
-                self.worker_text = f"Platte fotografieren: Bild {number} von {len(places)}"
+                self.worker_text = tr("Platte fotografieren: Bild {} von {}").format(number, len(places))
                 try:
                     position = client.move_xy(tuple(np.asarray(place) - offset), feed, limits)
                 except ValueError:          # outside the allowed area
@@ -1204,12 +1207,12 @@ class MainWindow(QMainWindow):
                 since = time.monotonic() + settle
                 while (entry := camera.latest()) is None or entry[0] < since:
                     if client.abort.wait(0.05):
-                        raise LinkError("STOPP gedrückt")
+                        raise LinkError(tr("STOPP gedrückt"))
                     if time.monotonic() > since + 5:
-                        raise ValueError(camera.error or "Kein aktuelles Kamerabild")
+                        raise ValueError(camera.error or tr("Kein aktuelles Kamerabild"))
                 photo.add(undistort(entry[1], intrinsics), np.linalg.inv(plate) @ shifted(view, position[:2]))
             if skipped == len(places):
-                raise ValueError("Die Platte liegt außerhalb des freigegebenen Fahrbereichs")
+                raise ValueError(tr("Die Platte liegt außerhalb des freigegebenen Fahrbereichs"))
             photo.save(folder, self.photo_name(carrier), carrier.references)
             return client.stable_position(), skipped
 
@@ -1217,8 +1220,8 @@ class MainWindow(QMainWindow):
             position, skipped = result
             self.photos = {}
             self.carrier_page.show(carrier)
-            self.on_position(position, "Foto der Platte gespeichert."
-                             + (f" {skipped} Stellen lagen außerhalb des Fahrbereichs." if skipped else ""))
+            self.on_position(position, tr("Foto der Platte gespeichert.")
+                             + (tr(" {} Stellen lagen außerhalb des Fahrbereichs.").format(skipped) if skipped else ""))
 
         self.submit(run, done)
 
@@ -1229,19 +1232,19 @@ class MainWindow(QMainWindow):
         self.update_summary()
         alignment = measurement.alignment
         extra = f" · {alignment.correction_text()}" if alignment.linear is not None else ""
-        self.status(f"Platte {carrier.id} genullt · Winkel {alignment.angle:+.3f}° · Restfehler "
-                    f"{alignment.residual_c:.3f} mm{extra}. Weiter: Programm ausrichten.")
+        self.status(tr("Platte {} genullt · Winkel {:+.3f}° · Restfehler {:.3f} mm{}. Weiter: Programm ausrichten.").format(
+                       carrier.id, alignment.angle, alignment.residual_c, extra))
 
     def open_plate_window(self, mode):
         self.link_required(armed=True)
         self.machine_coordinates()
         if self.tray.currentData() is None:
-            raise ValueError("Platte wählen oder unter „Platten“ anlegen")
+            raise ValueError(tr("Platte wählen oder unter „Platten“ anlegen"))
         carrier = self.carrier()
         if mode == "teach":
             self.real_carrier_mode()
         elif not carrier.calibration_tag:
-            raise ValueError(f"{carrier.name} ist noch nicht eingelernt (Seite „Platten“).")
+            raise ValueError(tr("{} ist noch nicht eingelernt (Seite „Platten“).").format(carrier.name))
         self.camera_plane()
         if mode == "null":
             self.reset_measurement()
@@ -1258,8 +1261,8 @@ class MainWindow(QMainWindow):
 
     def teach(self):
         self.real_carrier_mode()
-        prompt = "Liegt die Platte in Normallage, Kamera auf Arbeitshöhe?"
-        if self.ask("Referenzen einlernen", prompt):
+        prompt = tr("Liegt die Platte in Normallage, Kamera auf Arbeitshöhe?")
+        if self.ask(tr("Referenzen einlernen"), prompt):
             self.collect(True)
 
     def collect(self, teaching):
@@ -1270,27 +1273,27 @@ class MainWindow(QMainWindow):
         if self.simulation:
             plane = self.camera.plane
             if plane is None:
-                raise ValueError("Kamerasimulation startet noch")
+                raise ValueError(tr("Kamerasimulation startet noch"))
             tag = "simulation"
         else:
             intrinsics = self.calibration.get("intrinsics")
             planes = self.calibration.get("planes", [])
             if not intrinsics or not planes:
-                raise ValueError("Zuerst Linse und „Kamera zur Spindel“ kalibrieren")
+                raise ValueError(tr("Zuerst Linse und „Kamera zur Spindel“ kalibrieren"))
             self.check_calibration_camera()
             guided = [item for item in planes if item.get("method") == "geführt"]
             if guided:
                 if self.last_xyz is None:
-                    raise ValueError("Erst „Verbinden“ drücken")
+                    raise ValueError(tr("Erst „Verbinden“ drücken"))
                 height = self.last_xyz[2]
                 nearest = min(guided, key=lambda item: abs(item["z"] - height))
                 if abs(nearest["z"] - height) > self.camera_cfg["height_tolerance"]:
-                    raise ValueError(f"Falsche Kamerahöhe. Z auf {nearest['z']:.3f} mm fahren "
-                                     f"(jetzt {height:.3f} mm).")
+                    raise ValueError(tr("Falsche Kamerahöhe. Z auf {:.3f} mm fahren (jetzt {:.3f} mm).").format(
+                                        nearest['z'], height))
                 plane = nearest
             else:
-                height, ok = QInputDialog.getDouble(self, "Messhöhe",
-                                                    "Tatsächlicher Kameraabstand zur Markerebene [mm]",
+                height, ok = QInputDialog.getDouble(self, tr("Messhöhe"),
+                                                    tr("Tatsächlicher Kameraabstand zur Markerebene [mm]"),
                                                     float(planes[0]["z"]), 0, 2000, 3)
                 if not ok:
                     return
@@ -1303,7 +1306,7 @@ class MainWindow(QMainWindow):
             candidates = ([item for item in self.carriers.values() if item.calibration_tag in usable]
                           if self.auto_id.isChecked() else [item for item in candidates if item.calibration_tag in usable])
             if not candidates:
-                raise ValueError("Diese Platte mit der jetzigen Kamera neu einlernen")
+                raise ValueError(tr("Diese Platte mit der jetzigen Kamera neu einlernen"))
         if time.monotonic() - self.sample_time > 90 or getattr(self, "sample_context", None) != (teaching, tag):
             self.reset_measurement()
         pending = dict(self.samples)
@@ -1324,14 +1327,15 @@ class MainWindow(QMainWindow):
                 previous = earlier.get(key)
                 if previous and dist(previous.xy, sample.xy) > resolved.residual_tol:
                     self.reset_measurement()
-                    raise ValueError("Die Platte hat sich bewegt. Bitte von vorn beginnen.")
+                    raise ValueError(tr("Die Platte hat sich bewegt. Bitte von vorn beginnen."))
             self.sample_carrier = detected
             self.sample_context = (teaching, tag)
             self.samples = earlier | results
             self.sample_time = previous_time if earlier else time.monotonic()
             missing = [label for label, ident in zip("ABC", resolved.marker_ids) if ident not in self.samples]
             if missing:
-                self.status(f"{resolved.name} erkannt. Marker {', '.join(missing)} ins Bild fahren und noch einmal einmessen.")
+                self.status(tr("{} erkannt. Marker {} ins Bild fahren und noch einmal einmessen.").format(
+                               resolved.name, ', '.join(missing)))
                 return
             quality = min(sample.quality for sample in self.samples.values())
             if teaching:
@@ -1341,20 +1345,21 @@ class MainWindow(QMainWindow):
                 if resolved.sheet:
                     to_machine, error = sheet_transform(resolved.sheet["references"], row["references"])
                     corner = [float(v) for v in to_machine(resolved.sheet["origin"])]
+                    choices = [tr("Untere linke Ecke des Etiketts (X {:.3f} / Y {:.3f})").format(
+                                  corner[0], corner[1]),
+                               tr("Später mit der Spindel einlernen (eigene Schaltfläche)"),
+                               tr("Maschinen-X/Y selbst eintragen")]
                     choice, ok = QInputDialog.getItem(
-                        self, "Werkstücknullpunkt", "Wo liegt der Werkstücknullpunkt?",
-                        (f"Untere linke Ecke des Etiketts (X {corner[0]:.3f} / Y {corner[1]:.3f})",
-                         "Später mit der Spindel einlernen (eigene Schaltfläche)",
-                         "Maschinen-X/Y selbst eintragen"), 0, False)
+                        self, tr("Werkstücknullpunkt"), tr("Wo liegt der Werkstücknullpunkt?"), choices, 0, False)
                     if not ok:
                         return
-                    if choice.startswith("Später"):
+                    if choice == choices[1]:
                         corner = list(resolved.origin)
-                    elif choice.startswith("Maschinen"):
+                    elif choice == choices[2]:
                         start = self.last_xyz or (*corner, 0)
-                        x, ok_x = QInputDialog.getDouble(self, "Werkstücknullpunkt", "Maschinen-X [mm]",
+                        x, ok_x = QInputDialog.getDouble(self, tr("Werkstücknullpunkt"), tr("Maschinen-X [mm]"),
                                                          start[0], -5000, 5000, 3)
-                        y, ok_y = QInputDialog.getDouble(self, "Werkstücknullpunkt", "Maschinen-Y [mm]",
+                        y, ok_y = QInputDialog.getDouble(self, tr("Werkstücknullpunkt"), tr("Maschinen-Y [mm]"),
                                                          start[1], -5000, 5000, 3)
                         if not (ok_x and ok_y):
                             return
@@ -1362,12 +1367,12 @@ class MainWindow(QMainWindow):
                     row["origin"] = corner
                     LOG.info("Etikett eingelernt, Abstandsabweichung %.3f mm", error)
                 self.save_carrier(Carrier(**row), resolved.id)
-                self.status(f"Referenzen A/B/C eingelernt · Markerqualität {quality:.2f}")
+                self.status(tr("Referenzen A/B/C eingelernt · Markerqualität {:.2f}").format(quality))
             else:
                 self.measurement = make_measurement(resolved, self.samples, self.nest.currentData(), tag)
                 self.samples = {}
                 self.sample_time = 0
-                self.status(f"Vermessung geprüft · Markerqualität {quality:.2f}")
+                self.status(tr("Vermessung geprüft · Markerqualität {:.2f}").format(quality))
                 self.update_summary()
 
         expected_z = (plane["z"], self.camera_cfg["height_tolerance"]) if plane.get("method") == "geführt" else None
@@ -1380,20 +1385,21 @@ class MainWindow(QMainWindow):
         try:
             values = Program(path).summary()
         except (ProgramError, UnicodeDecodeError, OSError) as error:
-            raise ValueError(f"CNC-Programm nicht verwendbar: {error}") from error
-        text = (f"Programm geprüft: X {values['MIN X']:.1f} … {values['MAX X']:.1f}, "
-                f"Y {values['MIN Y']:.1f} … {values['MAX Y']:.1f}, Z {values['MIN Z']:.2f} … {values['MAX Z']:.2f} mm.")
+            raise ValueError(tr("CNC-Programm nicht verwendbar: {}").format(error)) from error
+        text = (tr("Programm geprüft: X {:.1f} … {:.1f}, Y {:.1f} … {:.1f}, Z {:.2f} … {:.2f} mm.").format(
+                   values['MIN X'], values['MAX X'], values['MIN Y'], values['MAX Y'], values['MIN Z'],
+                   values['MAX Z']))
         if values["MIN X"] < -0.5 or values["MIN Y"] < -0.5:
-            text += " Achtung: Es reicht links oder unten über den Nullpunkt hinaus."
+            text += tr(" Achtung: Es reicht links oder unten über den Nullpunkt hinaus.")
         if values["MIN Z"] >= 0:
-            text += " Achtung: Es geht nie unter Z0."
+            text += tr(" Achtung: Es geht nie unter Z0.")
         return text
 
     def load_program(self):
         if self.measurement is None or self.link is None or not self.link.armed:
             path = self.carrier().program
             if not path:
-                raise ValueError("Unter „Platten“ ein Programm wählen")
+                raise ValueError(tr("Unter „Platten“ ein Programm wählen"))
             self.status(self.check_program(path))
             return
         client = self.link_required(armed=True)
@@ -1401,15 +1407,16 @@ class MainWindow(QMainWindow):
         self.confirm_absolute()
         path = self.carrier().program
         if not path:
-            raise ValueError("Unter „Platten“ ein Programm wählen")
-        if not self.simulation and not self.ask("CNC-Programm laden", f"CNC-Datei prüfen und laden?\n{path}"):
+            raise ValueError(tr("Unter „Platten“ ein Programm wählen"))
+        if not self.simulation and not self.ask(tr("CNC-Programm laden"), tr("CNC-Datei prüfen und laden?\n{}").format(
+                                                                         path)):
             return
         self.baseline = None
 
         def loaded(values):
             self.baseline = values
-            self.status(f"Erste XY-Programmposition {values['X1']:.3f} / {values['Y1']:.3f} mm. "
-                        "Programm geprüft und geladen.")
+            self.status(tr("Erste XY-Programmposition {:.3f} / {:.3f} mm. Programm geprüft und geladen.").format(
+                           values['X1'], values['Y1']))
 
         self.submit(lambda: client.load_program(path), loaded)
 
@@ -1418,16 +1425,16 @@ class MainWindow(QMainWindow):
         self.require_measurement()
         self.confirm_absolute()
         if self.baseline is None:
-            raise ValueError("Zuerst das Programm laden")
-        if not self.simulation and not self.ask("Werkstückkoordinaten",
-                                               "Auf Werkstückkoordinaten umschalten? Platte und Maschine "
-                                               "bis zum Anwenden nicht mehr bewegen."):
+            raise ValueError(tr("Zuerst das Programm laden"))
+        if not self.simulation and not self.ask(tr("Werkstückkoordinaten"),
+                                               tr("Auf Werkstückkoordinaten umschalten? Platte und Maschine bis "
+                                                  "zum Anwenden nicht mehr bewegen.")):
             return
 
         def ready(positions):
             self.abs_position, self.work_position = positions
             self.mode = "REL"
-            self.on_position(self.work_position, "Werkstückkoordinaten aktiv. Jetzt Korrektur anwenden.")
+            self.on_position(self.work_position, tr("Werkstückkoordinaten aktiv. Jetzt Korrektur anwenden."))
 
         self.submit(client.prepare_relative, ready)
 
@@ -1435,12 +1442,12 @@ class MainWindow(QMainWindow):
         client = self.link_required(armed=True)
         measurement = self.require_measurement()
         if self.mode != "REL" or self.abs_position is None or self.baseline is None:
-            raise ValueError("Zuerst Werkstückkoordinaten vorbereiten")
+            raise ValueError(tr("Zuerst Werkstückkoordinaten vorbereiten"))
         if not self.simulation and not self.confirm_optics.isChecked():
-            raise ValueError("Erst „Fahren freigeben“ drücken")
+            raise ValueError(tr("Erst „Fahren freigeben“ drücken"))
         surface = self.chosen_surface(measurement)
-        if not self.simulation and not self.ask("Korrektur anwenden",
-                                                "Ausgerichtetes Programm schreiben und Nullpunkt setzen?"):
+        if not self.simulation and not self.ask(tr("Korrektur anwenden"),
+                                                tr("Ausgerichtetes Programm schreiben und Nullpunkt setzen?")):
             return
         path = self.directory / ("journal-demo.sqlite" if self.simulation else "journal.sqlite")
         absolute, work, baseline = self.abs_position, self.work_position, self.baseline
@@ -1459,9 +1466,9 @@ class MainWindow(QMainWindow):
         if not self.use_z.isChecked():
             return self.sensor_surface()
         if self.height.measured_for != measurement.token or self.height.surface is None:
-            raise ValueError("Erst auf der Seite „Höhe messen“ messen")
+            raise ValueError(tr("Erst auf der Seite „Höhe messen“ messen"))
         if not self.height.surface.accepted:
-            raise ValueError("Höhenmessung außerhalb der Grenzen")
+            raise ValueError(tr("Höhenmessung außerhalb der Grenzen"))
         return self.height.surface
 
     # -- further programs with the same plate nulling ----------------------------------------------
@@ -1478,28 +1485,28 @@ class MainWindow(QMainWindow):
     def reuse_age(self):
         minutes = int((time.time() - self.reuse.when) // 60)
         if minutes < 1:
-            return "gerade eben"
+            return tr("gerade eben")
         if minutes < 90:
-            return f"vor {minutes} min"
-        return f"vor {minutes / 60:.1f} h"
+            return tr("vor {} min").format(minutes)
+        return tr("vor {:.1f} h").format(minutes / 60)
 
     def reuse_problem(self):
         """Why the remembered nulling cannot be used for the selected plate, or None."""
         reuse = self.reuse
         if reuse is None:
-            return "Erst Platte nullen und ein Programm ausrichten."
+            return tr("Erst Platte nullen und ein Programm ausrichten.")
         if reuse.simulation != self.simulation:
-            return "Platte neu nullen."
+            return tr("Platte neu nullen.")
         try:
             carrier = self.carrier()
         except Exception:
             carrier = None
         if carrier is None or carrier.id != reuse.carrier_id:
-            return f"Die gemerkte Nullung gilt für Platte {reuse.carrier_id}."
+            return tr("Die gemerkte Nullung gilt für Platte {}.").format(reuse.carrier_id)
         if (np.asarray(carrier.references, float).shape != np.asarray(reuse.references, float).shape
                 or not np.allclose(carrier.references, reuse.references)
                 or not np.allclose(carrier.origin, reuse.origin)):
-            return "Die Platte wurde geändert. Platte neu nullen."
+            return tr("Die Platte wurde geändert. Platte neu nullen.")
         return None
 
     def update_reuse(self):
@@ -1515,14 +1522,15 @@ class MainWindow(QMainWindow):
             self.reuse_label.setText(f"⚠ {problem}")
         else:
             self.reuse_label.setText(
-                f"Nullung von {self.reuse_age()} gilt noch · {alignment.angle:+.2f}° · zuletzt {self.reuse.program}")
+                tr("Nullung von {} gilt noch · {:+.2f}° · zuletzt {}").format(
+                   self.reuse_age(), alignment.angle, self.reuse.program))
 
     def forget_reuse(self, *_, quiet=False):
         had = getattr(self, "reuse", None) is not None
         self.reuse = None
         self.update_reuse()
         if had and not quiet:
-            self.status("Gemerkte Nullung vergessen.")
+            self.status(tr("Gemerkte Nullung vergessen."))
 
     def realign(self, path=None):
         """Align a changed or further program with the remembered nulling. No machine move, G54 untouched."""
@@ -1532,18 +1540,18 @@ class MainWindow(QMainWindow):
         reuse, carrier = self.reuse, self.carrier()
         start = str(Path(carrier.program).parent) if carrier.program else ""
         if not path:
-            path, _ = QFileDialog.getOpenFileName(self, "Weiteres Programm (Originaldatei aus dem CAM)", start,
+            path, _ = QFileDialog.getOpenFileName(self, tr("Weiteres Programm (Originaldatei aus dem CAM)"), start,
                                                   GCODE_FILES)
         if not path:
             return
         if is_aligned_output(path):
-            raise ValueError("Das ist schon eine ausgerichtete Datei. Bitte die ungedrehte CAM-Datei wählen.")
+            raise ValueError(tr("Das ist schon eine ausgerichtete Datei. Bitte die ungedrehte CAM-Datei wählen."))
         correction = reuse.alignment.correction_text()
         if not self.simulation and not self.ask(
-                "Weiteres Programm, gleiche Nullung",
-                f"{Path(path).name} mit der Nullung von {self.reuse_age()} ausrichten?"
+                tr("Weiteres Programm, gleiche Nullung"),
+                tr("{} mit der Nullung von {} ausrichten?").format(Path(path).name, self.reuse_age())
                 + (f"\n{correction}." if correction else "")
-                + "\n\nNur wenn seitdem Platte und Nullpunkt unverändert sind. Die Maschine fährt nicht."):
+                + tr("\n\nNur wenn seitdem Platte und Nullpunkt unverändert sind. Die Maschine fährt nicht.")):
             return
         if self.simulation:
             output, note_text = realign_program(path, reuse.alignment, self.directory / "programme", False)
@@ -1556,23 +1564,23 @@ class MainWindow(QMainWindow):
                  output.path)
         client = self.link if self.link is not None and {"X", "Y"} <= getattr(self.link, "zeroed", set()) else None
         self.sender_page.program_aligned(client, output.path)
-        self.status(f"Ausgerichtet: {output.path}" + (f" · {note_text}" if note_text else ""))
+        self.status(tr("Ausgerichtet: {}").format(output.path) + (f" · {note_text}" if note_text else ""))
         self.summary.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.summary.setText(
-            f"✓ Ausgerichtet, Nullpunkt unverändert\n{output.path}" + (f"\n⚠ {note_text}" if note_text else "")
-            + f"\n{self.next_step()} Werkzeug gewechselt? Dann Z neu nullen.")
+            tr("✓ Ausgerichtet, Nullpunkt unverändert\n{}").format(output.path) + (f"\n⚠ {note_text}" if note_text else "")
+            + tr("\n{} Werkzeug gewechselt? Dann Z neu nullen.").format(self.next_step()))
 
     def next_step(self):
-        return ("Weiter auf der Seite „Sender“." if self.has("sender")
-                else "Jetzt diese Datei in deinem Sender laden.")
+        return (tr("Weiter auf der Seite „Sender“.") if self.has("sender")
+                else tr("Jetzt diese Datei in deinem Sender laden."))
 
     def applied(self, client, position, parked=False):
         self.reset_measurement()
         output, note = client.output, client.output_note
         self.sender_page.program_aligned(client, output.path)
-        self.on_position(position, f"Ausgerichtet: {output.path}" + (f" · {note}" if note else ""))
+        self.on_position(position, tr("Ausgerichtet: {}").format(output.path) + (f" · {note}" if note else ""))
         self.summary.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.summary.setText("✓ Ausgerichtet, Nullpunkt gesetzt" + (", Spindel steht über X0/Y0" if parked else "")
+        self.summary.setText(tr("✓ Ausgerichtet, Nullpunkt gesetzt") + (tr(", Spindel steht über X0/Y0") if parked else "")
                              + f"\n{output.path}" + (f"\n⚠ {note}" if note else "") + f"\n{self.next_step()}")
 
     def go_to_zero(self):
@@ -1585,7 +1593,7 @@ class MainWindow(QMainWindow):
             target = measurement.alignment.origin
         feed = min(float(self.side_jog.feed.value()), self.link_cfg["camera_feed"])
         if not self.simulation and not self.ask(
-                "Zum Nullpunkt fahren", "Die Spindel fährt in X/Y auf der jetzigen Höhe zum Nullpunkt. Weg frei?"):
+                tr("Zum Nullpunkt fahren"), tr("Die Spindel fährt in X/Y auf der jetzigen Höhe zum Nullpunkt. Weg frei?")):
             return
 
         def run():
@@ -1594,8 +1602,8 @@ class MainWindow(QMainWindow):
             return client.move_xy(tuple(target), feed)
 
         def done(position):
-            self.on_position(position, "Spindel steht über dem Werkstücknullpunkt.")
-            self.summary.setText("✓ Spindel steht über X0/Y0")
+            self.on_position(position, tr("Spindel steht über dem Werkstücknullpunkt."))
+            self.summary.setText(tr("✓ Spindel steht über X0/Y0"))
 
         self.submit(run, done)
 
@@ -1604,37 +1612,38 @@ class MainWindow(QMainWindow):
         if self.measurement is None and not self.smoke and self.reuse is not None and self.reuse_problem() is None:
             # Already aligned once with this plate: offer the remembered nulling for the program now chosen.
             path = self.carrier().program
-            if path and self.ask("Gemerkte Nullung verwenden?",
-                                 f"{Path(path).name} mit der Nullung von {self.reuse_age()} ausrichten? "
-                                 "Bei „Nein“ wird die Platte neu genullt."):
+            if path and self.ask(tr("Gemerkte Nullung verwenden?"),
+                                 tr("{} mit der Nullung von {} ausrichten? Bei „Nein“ wird die Platte neu genullt.").format(
+                                    Path(path).name, self.reuse_age())):
                 self.realign(path)
                 return
         client = self.link_required(armed=True)
         if self.measurement is None and not self.smoke:
-            if self.ask("Platte noch nicht genullt", "Jetzt „Platte nullen“ öffnen?"):
+            if self.ask(tr("Platte noch nicht genullt"), tr("Jetzt „Platte nullen“ öffnen?")):
                 self.open_plate_window("null")
             return
         measurement = self.require_measurement()
         self.confirm_absolute()
         path = self.carrier().program
         if not path:
-            raise ValueError("Unter „Platten“ ein Programm wählen")
+            raise ValueError(tr("Unter „Platten“ ein Programm wählen"))
         if is_aligned_output(path):
-            raise ValueError(f"{Path(path).name} ist schon eine ausgerichtete Datei. Unter „Platten“ die "
-                             "ungedrehte CAM-Datei wählen.")
+            raise ValueError(tr("{} ist schon eine ausgerichtete Datei. Unter „Platten“ die ungedrehte CAM-Datei "
+                                "wählen.").format(Path(path).name))
         surface = self.chosen_surface(measurement)
         if surface is None:
-            z_text = "Z bleibt unverändert."
+            z_text = tr("Z bleibt unverändert.")
         elif self.use_z.isChecked():
-            z_text = "Z0 aus „Höhe messen“."
+            z_text = tr("Z0 aus „Höhe messen“.")
         else:
-            z_text = "Z0 kommt von der Tastplatte."
+            z_text = tr("Z0 kommt von der Tastplatte.")
         correction = measurement.alignment.correction_text()
         if correction:
             correction = f"\n{correction}."
         if not self.simulation and not self.ask(
-                "Programm ausrichten", f"{Path(path).name} ausrichten und Nullpunkt setzen?{correction}\n{z_text}"
-                "\n\nDanach fährt die Spindel auf der jetzigen Höhe zum Nullpunkt. Weg frei und Spindel aus?"):
+                tr("Programm ausrichten"), tr("{} ausrichten und Nullpunkt setzen?{}\n{}\n\nDanach fährt die Spindel "
+                                          "auf der jetzigen Höhe zum Nullpunkt. Weg frei und Spindel aus?").format(
+                                          Path(path).name, correction, z_text)):
             return
         journal = self.directory / ("journal-demo.sqlite" if self.simulation else "journal.sqlite")
         max_age = self.link_cfg["measurement_max_age"]
@@ -1673,14 +1682,14 @@ class MainWindow(QMainWindow):
         if not hasattr(self, "z_label"):
             return
         if self.sensor_valid():
-            self.z_label.setText("✓ Angetastet. Z0 wird beim Ausrichten gesetzt.")
+            self.z_label.setText(tr("✓ Angetastet. Z0 wird beim Ausrichten gesetzt."))
         else:
-            self.z_label.setText("Noch nicht angetastet. Z bleibt sonst unverändert.")
+            self.z_label.setText(tr("Noch nicht angetastet. Z bleibt sonst unverändert."))
 
     def probe_client(self):
         client = self.link_required(armed=True)
         if not client.can("probe"):
-            raise ValueError("Mit dieser Steuerung nicht möglich")
+            raise ValueError(tr("Mit dieser Steuerung nicht möglich"))
         self.confirm_absolute()
         return client
 
@@ -1688,7 +1697,7 @@ class MainWindow(QMainWindow):
         """Ask for the touch plate thickness and keep it in the settings. Returns it or None."""
         current = self.link_cfg.get("probe_thickness")
         value, ok = QInputDialog.getDouble(
-            self, "Tastplattendicke", "Dicke der Tastplatte in mm:",
+            self, tr("Tastplattendicke"), tr("Dicke der Tastplatte in mm:"),
             current if current is not None else 10.0, 0.0, 50.0, 3)
         if not ok:
             return None
@@ -1698,7 +1707,7 @@ class MainWindow(QMainWindow):
         self.save_config()
         self.update_z_state()
         if not required:
-            self.status(f"Tastplattendicke {value:.3f} mm gespeichert.")
+            self.status(tr("Tastplattendicke {:.3f} mm gespeichert.").format(value))
         return full["probe_thickness"]
 
     def test_sensor(self, then_probe, then=None):
@@ -1709,14 +1718,14 @@ class MainWindow(QMainWindow):
             if then_probe:
                 self.probe_sensor(then)
             return
-        if not self.ask("Tastplatte testen", "Nach „Ja“ innerhalb von 15 Sekunden die Klemme kurz an die "
-                        "Tastplatte halten. Die Maschine bewegt sich nicht."):
+        if not self.ask(tr("Tastplatte testen"), tr("Nach „Ja“ innerhalb von 15 Sekunden die Klemme kurz an die "
+                                                "Tastplatte halten. Die Maschine bewegt sich nicht.")):
             return
 
         def run():
             if client.probe_triggered():
-                raise ValueError("Die Tastplatte meldet Kontakt, ohne berührt zu sein. Klemme lösen, Kabel prüfen "
-                                 "oder den Eingang in der Firmware umkehren (GRBL: $6).")
+                raise ValueError(tr("Die Tastplatte meldet Kontakt, ohne berührt zu sein. Klemme lösen, Kabel "
+                                    "prüfen oder den Eingang in der Firmware umkehren (GRBL: $6)."))
             deadline = time.monotonic() + 15
             pressed = False
             while time.monotonic() < deadline:
@@ -1726,12 +1735,12 @@ class MainWindow(QMainWindow):
                     return True
                 time.sleep(0.1)
             if pressed:
-                raise ValueError("Der Kontakt bleibt bestehen. Klemme lösen.")
-            raise ValueError("Kein Signal von der Tastplatte. Kabel an Probe-Eingang und GND prüfen.")
+                raise ValueError(tr("Der Kontakt bleibt bestehen. Klemme lösen."))
+            raise ValueError(tr("Kein Signal von der Tastplatte. Kabel an Probe-Eingang und GND prüfen."))
 
         def passed(_):
             self.sensor_tested = client
-            self.status("Tastplatte funktioniert.")
+            self.status(tr("Tastplatte funktioniert."))
             if then_probe:
                 self.guard(lambda: self.probe_sensor(then))
 
@@ -1753,15 +1762,15 @@ class MainWindow(QMainWindow):
         cfg = self.link_cfg
         travel, feed, slow = cfg["probe_travel"], cfg["probe_feed"], cfg["probe_slow_feed"]
         if not self.simulation and not self.ask(
-                "Z antasten",
-                f"Tastplatte ({thickness:g} mm) liegt auf dem Werkstück, Klemme am Fräser, Fräser höchstens "
-                f"{travel:g} mm darüber? Spindel aus?\n\nZ fährt langsam nach unten."):
+                tr("Z antasten"),
+                tr("Tastplatte ({:g} mm) liegt auf dem Werkstück, Klemme am Fräser, Fräser höchstens {:g} mm "
+                   "darüber? Spindel aus?\n\nZ fährt langsam nach unten.").format(thickness, travel)):
             return
 
         def done(z):
             self.sensor_state = {"link": client, "z": float(z), "thickness": float(thickness)}
             self.update_z_state()
-            self.status("Angetastet. Tastplatte und Klemme wegnehmen.")
+            self.status(tr("Angetastet. Tastplatte und Klemme wegnehmen."))
             if then is not None:
                 then(float(z), float(thickness))
 
@@ -1770,7 +1779,7 @@ class MainWindow(QMainWindow):
     def clear_sensor(self):
         self.sensor_state = None
         self.update_z_state()
-        self.status("Antastung verworfen.")
+        self.status(tr("Antastung verworfen."))
 
     def apply_settings(self, camera, full, features=None):
         """Save settings from the form pages, checked first."""
@@ -1811,7 +1820,7 @@ class MainWindow(QMainWindow):
         self.camera_cfg = full
         self.save_config()
         LiveImage.set_view(full["display_rotation"], full["display_mirror"])
-        self.status(f"Kamerabild: {rotation}° gedreht" + (", gespiegelt" if mirror else "")
+        self.status(tr("Kamerabild: {}° gedreht").format(rotation) + (tr(", gespiegelt") if mirror else "")
                     + ".")
 
     def move(self, axis):
@@ -1819,34 +1828,35 @@ class MainWindow(QMainWindow):
         self.confirm_absolute()
         limits_data = self.carrier().limits
         if not limits_data:
-            raise ValueError("Unter „Platten“ zuerst einen Fahrbereich eintragen")
+            raise ValueError(tr("Unter „Platten“ zuerst einen Fahrbereich eintragen"))
         limits = Limits(**limits_data)
         if axis == "Z":
             target = limits.clearance
         else:
             index = "XYZ".index(axis)
-            target, ok = QInputDialog.getDouble(self, "Einzelachs-Fahrt", f"Maschinen-{axis} in mm",
+            target, ok = QInputDialog.getDouble(self, tr("Einzelachs-Fahrt"), tr("Maschinen-{} in mm").format(axis),
                                                 limits.minimum[index] + limits.margin,
                                                 limits.minimum[index] + limits.margin,
                                                 limits.maximum[index] - limits.margin, 3)
             if not ok:
                 return
-        rate, ok = QInputDialog.getDouble(self, "Vorschub", "Vorschub in mm/min",
+        rate, ok = QInputDialog.getDouble(self, tr("Vorschub"), tr("Vorschub in mm/min"),
                                           min(100, limits.max_feed), .01, limits.max_feed, 2)
         if not ok:
             return
-        if not self.simulation and not self.ask("Einzelfahrt freigeben",
-                                                f"{axis} auf {target:.3f} mm mit {rate:g} mm/min? Weg frei, Spindel aus?"):
+        if not self.simulation and not self.ask(tr("Einzelfahrt freigeben"),
+                                                tr("{} auf {:.3f} mm mit {:g} mm/min? Weg frei, Spindel aus?").format(
+                                                   axis, target, rate)):
             return
         self.submit(lambda: client.move_machine(axis, target, limits, rate),
-                    lambda position: self.on_position(position, f"Achse {axis} rückgelesen"))
+                    lambda position: self.on_position(position, tr("Achse {} rückgelesen").format(axis)))
 
     @staticmethod
     def validate_carriers(carriers):
         used = set()
         for carrier in carriers.values():
             if used.intersection(carrier.marker_ids):
-                raise ValueError("Diese QR-Code-Nummer hat schon eine andere Platte")
+                raise ValueError(tr("Diese QR-Code-Nummer hat schon eine andere Platte"))
             used.update(carrier.marker_ids)
 
     def save_carrier(self, carrier, previous=None):
@@ -1854,7 +1864,7 @@ class MainWindow(QMainWindow):
         if previous is not None:
             updated.pop(previous)
         if carrier.id in updated:
-            raise ValueError("Diese Nummer gibt es schon")
+            raise ValueError(tr("Diese Nummer gibt es schon"))
         updated[carrier.id] = carrier
         self.validate_carriers(updated)
         save(self.carriers_path, [asdict(item) for item in updated.values()])
@@ -1888,13 +1898,13 @@ class MainWindow(QMainWindow):
         return True
 
     def modify_json(self, title, initial):
-        value, ok = QInputDialog.getMultiLineText(self, title, "Werte bearbeiten und speichern",
+        value, ok = QInputDialog.getMultiLineText(self, title, tr("Werte bearbeiten und speichern"),
                                                   json.dumps(initial, ensure_ascii=False, indent=2))
         return json.loads(value) if ok else None
 
     def real_carrier_mode(self):
         if self.simulation:
-            raise ValueError("Im Demo-Modus nicht möglich")
+            raise ValueError(tr("Im Demo-Modus nicht möglich"))
 
     def edit_carrier(self, new=False):
         self.real_carrier_mode()
@@ -1907,7 +1917,7 @@ class MainWindow(QMainWindow):
         else:
             old = self.carrier()
             row = asdict(old)
-        data = self.modify_json("Werkstückträger", row)
+        data = self.modify_json(tr("Werkstückträger"), row)
         if data is not None:
             unchanged = old and all(data[key] == row[key] for key in ("marker_ids", "precision", "references"))
             data["calibration_tag"] = old.calibration_tag if unchanged else ""
@@ -1921,8 +1931,8 @@ class MainWindow(QMainWindow):
         if index == 3:
             return self.teach_d(client, old)
         label = "ABC"[index]
-        if not self.ask(f"Kreuz {label} einlernen",
-                        f"Steht die Fräserspitze genau auf der Mitte von Kreuz {label}?"):
+        if not self.ask(tr("Kreuz {} einlernen").format(label),
+                        tr("Steht die Fräserspitze genau auf der Mitte von Kreuz {}?").format(label)):
             return
         taught = self.spindle_refs.setdefault(old.id, {})
 
@@ -1931,16 +1941,17 @@ class MainWindow(QMainWindow):
             taught[index] = [float(position[0]), float(position[1])]
             if len(taught) < 3:
                 missing = ", ".join("ABC"[i] for i in range(3) if i not in taught)
-                self.status(f"Kreuz {label} gemerkt: X {position[0]:.3f} / Y {position[1]:.3f}. Noch: {missing}")
+                self.status(tr("Kreuz {} gemerkt: X {:.3f} / Y {:.3f}. Noch: {}").format(
+                               label, position[0], position[1], missing))
                 self.carrier_page.show(old)
                 return
             references = [taught[i] for i in range(3)]
             if abs(signed_area(np.asarray(references))) < 1:
-                raise ValueError("Kreuze liegen auf einer Linie")
+                raise ValueError(tr("Kreuze liegen auf einer Linie"))
             self.spindle_refs.pop(old.id, None)
             self.save_carrier(Carrier(**(asdict(old) | {"references": references, "calibration_tag": SPINDLE_TAG})), old.id)
             self.set_plate_pose(old.id, np.eye(2), np.zeros(2))
-            self.status("Kreuze A, B und C gespeichert. Jetzt noch den Nullpunkt.")
+            self.status(tr("Kreuze A, B und C gespeichert. Jetzt noch den Nullpunkt."))
 
         self.submit(client.stable_position, store)
 
@@ -1951,12 +1962,12 @@ class MainWindow(QMainWindow):
         the frame of the teaching session, not in today's machine coordinates."""
         pose = self.plate_pose(old)
         if pose is None or not old.calibration_tag:
-            raise ValueError("Erst A, B und C einlernen oder die Platte nullen")
+            raise ValueError(tr("Erst A, B und C einlernen oder die Platte nullen"))
         if len(old.references) == 4 and not self.ask(
-                "Kreuz D ersetzen", "Vorhandenes Kreuz D ersetzen?"):
+                tr("Kreuz D ersetzen"), tr("Vorhandenes Kreuz D ersetzen?")):
             return
-        if not self.ask("Kreuz D einlernen", "Steht die Fräserspitze genau auf der Mitte von Kreuz D "
-                        "(oben rechts)?"):
+        if not self.ask(tr("Kreuz D einlernen"), tr("Steht die Fräserspitze genau auf der Mitte von Kreuz D (oben "
+                                                "rechts)?")):
             return
         rotation, shift = pose
 
@@ -1967,19 +1978,19 @@ class MainWindow(QMainWindow):
             taught_geometry(references)  # D must lie top right, away from A, B, C
             self.save_carrier(Carrier(**(asdict(old) | {"references": references})), old.id)
             self.reset_measurement()
-            self.status("Kreuz D gespeichert. Gilt ab dem nächsten Nullen.")
+            self.status(tr("Kreuz D gespeichert. Gilt ab dem nächsten Nullen."))
 
         self.submit(client.stable_position, store)
 
     def remove_d(self):
         old = self.carrier()
         if len(old.references) != 4:
-            raise ValueError("Diese Platte hat kein Kreuz D")
-        if not self.ask("Kreuz D entfernen", "Kreuz D dieser Platte entfernen?"):
+            raise ValueError(tr("Diese Platte hat kein Kreuz D"))
+        if not self.ask(tr("Kreuz D entfernen"), tr("Kreuz D dieser Platte entfernen?")):
             return
         self.save_carrier(Carrier(**(asdict(old) | {"references": [list(p) for p in old.references[:3]]})), old.id)
         self.reset_measurement()
-        self.status("Kreuz D entfernt.")
+        self.status(tr("Kreuz D entfernt."))
 
     def teach_origin(self):
         """Workpiece zero with the spindle tip, stored in plate coordinates (relative to A, B, C)."""
@@ -1988,11 +1999,12 @@ class MainWindow(QMainWindow):
         self.confirm_absolute()
         old = self.carrier()
         if not old.calibration_tag:
-            raise ValueError("Zuerst die Platte einlernen")
+            raise ValueError(tr("Zuerst die Platte einlernen"))
         pose = self.plate_pose(old)
         if pose is None:
-            raise ValueError("Zuerst die Platte nullen, dann die Fräserspitze auf den Nullpunkt fahren")
-        if not self.ask("Nullpunkt einlernen", "Steht die Fräserspitze genau auf dem Nullpunkt deines CAM-Programms?"):
+            raise ValueError(tr("Zuerst die Platte nullen, dann die Fräserspitze auf den Nullpunkt fahren"))
+        if not self.ask(tr("Nullpunkt einlernen"), tr("Steht die Fräserspitze genau auf dem Nullpunkt deines "
+                                                  "CAM-Programms?")):
             return
         rotation, shift = pose
 
@@ -2000,26 +2012,26 @@ class MainWindow(QMainWindow):
             self.on_position(position)
             origin = np.linalg.solve(rotation, np.asarray(position[:2], float) - shift)
             self.save_carrier(Carrier(**(asdict(old) | {"origin": [float(v) for v in origin]})), old.id)
-            self.status("Nullpunkt gespeichert. Platte neu nullen, damit er gilt.")
+            self.status(tr("Nullpunkt gespeichert. Platte neu nullen, damit er gilt."))
 
         self.submit(client.stable_position, store)
 
     def assign_program(self):
         self.real_carrier_mode()
         old = self.carrier()
-        path, _ = QFileDialog.getOpenFileName(self, "CNC-Programm (G-Code) zuordnen", "",
+        path, _ = QFileDialog.getOpenFileName(self, tr("CNC-Programm (G-Code) zuordnen"), "",
                                               GCODE_FILES)
         if path:
             text = self.check_program(path)
             self.save_carrier(Carrier(**(asdict(old) | {"program": path})), old.id)
             if self.measurement is not None:
-                text += " Die Nullung gilt weiter."
-            self.status(f"Programm zugeordnet. {text}")
+                text += tr(" Die Nullung gilt weiter.")
+            self.status(tr("Programm zugeordnet. {}").format(text))
 
     def delete_carrier(self):
         self.real_carrier_mode()
         old = self.carrier()
-        if self.ask("Platte löschen", f"Platte „{old.name}“ löschen?"):
+        if self.ask(tr("Platte löschen"), tr("Platte „{}“ löschen?").format(old.name)):
             updated = {key: item for key, item in self.carriers.items() if key != old.id}
             save(self.carriers_path, [asdict(item) for item in updated.values()])
             self.carriers = updated
@@ -2027,56 +2039,56 @@ class MainWindow(QMainWindow):
 
     def generate_markers(self):
         carrier = self.carrier()
-        directory = QFileDialog.getExistingDirectory(self, "Ordner für PNG-Marker auswählen")
+        directory = QFileDialog.getExistingDirectory(self, tr("Ordner für PNG-Marker auswählen"))
         if directory:
             for label, marker_id in zip("ABC", carrier.marker_ids):
-                write_image(Path(directory) / f"Marker-{label}-{marker_id:03d}.png",
+                write_image(Path(directory) / tr("Marker-{}-{:03d}.png").format(label, marker_id),
                             marker_tile(marker_id, carrier.precision))
-            self.status("Marker gespeichert.")
+            self.status(tr("Marker gespeichert."))
 
     def snapshot(self, corrected):
         frame = self.camera.latest() if self.camera else None
         if frame is None:
-            raise ValueError("Kein aktuelles Kamerabild vorhanden")
+            raise ValueError(tr("Kein aktuelles Kamerabild vorhanden"))
         if corrected and (self.simulation or not self.calibration.get("intrinsics")):
-            raise ValueError("Dafür muss erst die Linse kalibriert sein")
-        path, _ = QFileDialog.getSaveFileName(self, "Kamerabild speichern", filter="PNG (*.png)")
+            raise ValueError(tr("Dafür muss erst die Linse kalibriert sein"))
+        path, _ = QFileDialog.getSaveFileName(self, tr("Kamerabild speichern"), filter="PNG (*.png)")
         if path:
             if not path.lower().endswith(".png"):
                 path += ".png"
             write_image(path, undistort(frame[1], self.calibration.get("intrinsics") if corrected else None))
-            self.status("Kamerabild gespeichert")
+            self.status(tr("Kamerabild gespeichert"))
 
     def free_marker_ids(self):
         taken = {key for value in self.carriers.values() for key in value.marker_ids} | {SETUP_MARKER}
         return [key for key in range(1000) if key not in taken][:3]
 
     def print_pack(self):
-        path, _ = QFileDialog.getSaveFileName(self, "Referenzblatt speichern", "MPCNC-Referenzblatt.pdf",
+        path, _ = QFileDialog.getSaveFileName(self, tr("Referenzblatt speichern"), tr("MPCNC-Referenzblatt.pdf"),
                                               "PDF (*.pdf)")
         if not path:
             return
         if not path.lower().endswith(".pdf"):
             path += ".pdf"
         write_print_pack(path)
-        self.status(f"Referenzblatt gespeichert · Einrichtmarker {SETUP_MARKER}. Mit 100 % drucken.")
+        self.status(tr("Referenzblatt gespeichert · Einrichtmarker {}. Mit 100 % drucken.").format(SETUP_MARKER))
 
     def cross_sheet(self):
-        path, _ = QFileDialog.getSaveFileName(self, "Plattenkreuze speichern", "Plattenkreuze-A-B-C-D.pdf",
+        path, _ = QFileDialog.getSaveFileName(self, tr("Plattenkreuze speichern"), tr("Plattenkreuze-A-B-C-D.pdf"),
                                               "PDF (*.pdf)")
         if not path:
             return
         write_cross_sheet(path)
-        self.status(f"Plattenkreuze gespeichert: {path}. Mit 100 % drucken.")
+        self.status(tr("Plattenkreuze gespeichert: {}. Mit 100 % drucken.").format(path))
 
     def chessboard_pdf(self):
-        path, _ = QFileDialog.getSaveFileName(self, "Schachbrett speichern", "Schachbrett-A4.pdf", "PDF (*.pdf)")
+        path, _ = QFileDialog.getSaveFileName(self, tr("Schachbrett speichern"), tr("Schachbrett-A4.pdf"), "PDF (*.pdf)")
         if not path:
             return
         if not path.lower().endswith(".pdf"):
             path += ".pdf"
         write_chessboards(path)
-        self.status("Schachbrett gespeichert. Mit 100 % drucken.")
+        self.status(tr("Schachbrett gespeichert. Mit 100 % drucken."))
 
     def workpiece_sheet(self):
         self.real_carrier_mode()
@@ -2090,20 +2102,20 @@ class MainWindow(QMainWindow):
     def check_calibration_camera(self):
         stored = self.calibration.get("camera")
         if stored and stored.get("device_name") != self.camera_cfg["device_name"]:
-            raise ValueError(f"Die Kalibrierung gehört zur Kamera „{stored.get('device_name')}“. "
-                             "Diese Kamera wählen oder neu kalibrieren.")
+            raise ValueError(tr("Die Kalibrierung gehört zur Kamera „{}“. Diese Kamera wählen oder neu kalibrieren.").format(
+                                stored.get('device_name')))
 
     def guided_intrinsics(self):
         self.real_carrier_mode()
         if self.calibration.get("planes") and not self.ask(
-                "Neu kalibrieren", "Danach muss auch „Kamera zur Spindel“ neu gemacht werden. Fortfahren?"):
+                tr("Neu kalibrieren"), tr("Danach muss auch „Kamera zur Spindel“ neu gemacht werden. Fortfahren?")):
             return
         IntrinsicsDialog(self).exec()
 
     def guided_plane(self):
         self.real_carrier_mode()
         if not self.calibration.get("intrinsics"):
-            raise ValueError("Zuerst die Linse kalibrieren")
+            raise ValueError(tr("Zuerst die Linse kalibrieren"))
         self.check_calibration_camera()
         GuidedPlaneDialog(self).exec()
 
@@ -2114,14 +2126,15 @@ class MainWindow(QMainWindow):
         self.confirm_absolute()
         carrier = self.carrier()
         if carrier.calibration_tag != SPINDLE_TAG:
-            raise ValueError("Kreuz A dieser Platte zuerst mit der Fräserspitze einlernen")
+            raise ValueError(tr("Kreuz A dieser Platte zuerst mit der Fräserspitze einlernen"))
         lens = self.calibration.get("intrinsics")
         keep = lens if lens and lens.get("method") != "kreuz" else None
         if keep is not None:
             self.check_calibration_camera()
-        if not self.ask("Kamera mit Kreuz A einlernen",
-                        "Steht Kreuz A ungefähr in der Bildmitte, und wurde die Steuerung seit dem Einlernen von A nicht "
-                        "neu gestartet? Die Maschine fährt etwa 30 kurze Wege um das Kreuz. Weg frei und Spindel aus?"):
+        if not self.ask(tr("Kamera mit Kreuz A einlernen"),
+                        tr("Steht Kreuz A ungefähr in der Bildmitte, und wurde die Steuerung seit dem Einlernen "
+                           "von A nicht neu gestartet? Die Maschine fährt etwa 30 kurze Wege um das Kreuz. Weg "
+                           "frei und Spindel aus?")):
             return
         limits = Limits(**carrier.limits) if carrier.limits else None
         feed = float(self.side_jog.feed.value())
@@ -2132,8 +2145,8 @@ class MainWindow(QMainWindow):
         def done(result):
             intrinsics, plane = result
             self.save_calibration({"intrinsics": intrinsics, "planes": [plane], "camera": self.camera_identity()})
-            self.status(f"Kamera eingelernt · Linse {intrinsics['rms_px']:.2f} px · Kontrolle "
-                        f"{plane['control_mm']:.3f} mm · Wiederholung {plane['repeat_mm']:.3f} mm")
+            self.status(tr("Kamera eingelernt · Linse {:.2f} px · Kontrolle {:.3f} mm · Wiederholung {:.3f} mm").format(
+                           intrinsics['rms_px'], plane['control_mm'], plane['repeat_mm']))
 
         self.submit(lambda: calibrate_with_cross(self.camera, client, cross, feed, limits=limits, intrinsics=keep,
                                                  folder=self.directory), done)
@@ -2149,7 +2162,7 @@ class MainWindow(QMainWindow):
         self.confirm_absolute()
         intrinsic = None if self.simulation else self.calibration.get("intrinsics")
         if intrinsic is None and not self.simulation:
-            raise ValueError("Zuerst die Linse kalibrieren")
+            raise ValueError(tr("Zuerst die Linse kalibrieren"))
         precision = self.carrier().precision if self.tray.currentData() is not None else True
 
         def acquire():
@@ -2161,22 +2174,22 @@ class MainWindow(QMainWindow):
         def display(result):
             (x, y, z), hits = result
             if not hits:
-                raise ValueError("Kein gültiger Marker im Bild")
+                raise ValueError(tr("Kein gültiger Marker im Bild"))
             rows = ["u;v;ziel_x;ziel_y;spindel_x;spindel_y"]
             rows.extend(f"{hit.center[0]:.4f};{hit.center[1]:.4f};;;{x:.4f};{y:.4f}"
                         for hit in hits.values())
             text = "\n".join(rows)
             QApplication.clipboard().setText(text)
-            QMessageBox.information(self, "Markerpixel", f"Maschinen-Z {z:.4f} mm · Marker "
-                                    f"{', '.join(str(key) for _, key in hits)}\n\n{text}\n\n"
-                                    "In Zwischenablage kopiert. Ziel-X/Y unabhängig ergänzen.")
+            QMessageBox.information(self, tr("Markerpixel"), tr("Maschinen-Z {:.4f} mm · Marker {}\n\n{}\n\nIn "
+                                                            "Zwischenablage kopiert. Ziel-X/Y unabhängig ergänzen.").format(
+                                                            z, ', '.join(str(key) for _, key in hits), text))
 
         self.submit(acquire, display)
 
     def calibrate_plane(self):
         self.real_carrier_mode()
         if not self.calibration.get("intrinsics"):
-            raise ValueError("Zuerst die Linse kalibrieren")
+            raise ValueError(tr("Zuerst die Linse kalibrieren"))
         dialog = PlaneDialog(self)
         if dialog.exec() == QDialog.DialogCode.Accepted:
             def saved(plane):
@@ -2190,11 +2203,11 @@ class MainWindow(QMainWindow):
         self.calibration = new
         self.reset_measurement()
         self.update_calibration_view()
-        self.status("Kalibrierung gespeichert.")
+        self.status(tr("Kalibrierung gespeichert."))
 
     def edit_settings(self, camera):
         old = self.camera_cfg if camera else self.link_cfg
-        cfg = self.modify_json("Kamera" if camera else "Steuerung", old)
+        cfg = self.modify_json(tr("Kamera") if camera else tr("Steuerung"), old)
         if cfg is None:
             return
         self.apply_settings(camera, (DEFAULT_CAMERA if camera else DEFAULT_LINK) | cfg)
@@ -2203,16 +2216,16 @@ class MainWindow(QMainWindow):
     def inject_failure(self):
         client = self.link_required()
         if not self.simulation:
-            raise ValueError("Fehlerinjektion nur im Simulator")
-        failure, ok = QInputDialog.getItem(self, "Simulator", "Nächste Antwort fehlschlagen lassen",
+            raise ValueError(tr("Fehlerinjektion nur im Simulator"))
+        failure, ok = QInputDialog.getItem(self, "Simulator", tr("Nächste Antwort fehlschlagen lassen"),
                                            ("timeout", "disconnect", "invalid"), 0, False)
         if ok:
             client.transport.failure = failure
             self.read_position()
 
     def camera_diagnostics(self):
-        QMessageBox.information(self, "Kamera", json.dumps(self.camera.actual, indent=2, ensure_ascii=False)
-                                + f"\n\nTreiberfehler: {self.camera.error or 'keiner'}")
+        QMessageBox.information(self, tr("Kamera"), json.dumps(self.camera.actual, indent=2, ensure_ascii=False)
+                                + tr("\n\nTreiberfehler: {}").format(self.camera.error or tr("keiner")))
 
     def open_folder(self):
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.directory)))
@@ -2228,7 +2241,7 @@ class MainWindow(QMainWindow):
             entry = self.camera.latest()
             if entry is None:
                 self.live.clear()
-                self.camera_info.setText(self.camera.error or "Warte auf Kamerabild …")
+                self.camera_info.setText(self.camera.error or tr("Warte auf Kamerabild …"))
             else:
                 timestamp, raw, focus = entry
                 key = (timestamp, id(self.calibration))
@@ -2242,32 +2255,33 @@ class MainWindow(QMainWindow):
                         self.shown_frame = frame
                         for view in list(self.live_views):
                             view.show_frame(frame)
-                        self.camera_info.setText(f"{raw.shape[1]} × {raw.shape[0]} px · Schärfe {focus:.0f}")
+                        self.camera_info.setText(tr("{} × {} px · Schärfe {:.0f}").format(
+                                                    raw.shape[1], raw.shape[0], focus))
                     except ValueError as error:
                         self.live.clear()
                         self.camera_info.setText(str(error))
-        link_state = "getrennt"
+        link_state = tr("getrennt")
         if self.link:
-            link_state = "gesperrt" if self.link.abort.is_set() else (
-                "freigegeben" if self.link.armed else "nur lesen")
-        name = self.link.title if self.link else "Steuerung"
+            link_state = tr("gesperrt") if self.link.abort.is_set() else (
+                tr("freigegeben") if self.link.armed else tr("nur lesen"))
+        name = self.link.title if self.link else tr("Steuerung")
         self.connection.setText(f"{name} · {link_state} · XYZ {self.position_text}")
         connected = self.link is not None and self.link.checked and not self.link.abort.is_set()
         armed = connected and self.link.armed
         colour = "#146865" if armed else ("#b0681c" if connected else "#8e3439")
-        state = ("Verbunden" if armed else "Verbunden, gesperrt") if connected else (
-            "Angehalten, neu verbinden" if self.link is not None else "Getrennt")
+        state = (tr("Verbunden") if armed else tr("Verbunden, gesperrt")) if connected else (
+            tr("Angehalten, neu verbinden") if self.link is not None else tr("Getrennt"))
         if connected and not armed:
-            state = "Verbunden, noch gesperrt"
-        self.side_position.setToolTip("Werkstückkoordinaten" if self.mode == "REL" else "Maschinenkoordinaten")
+            state = tr("Verbunden, noch gesperrt")
+        self.side_position.setToolTip(tr("Werkstückkoordinaten") if self.mode == "REL" else tr("Maschinenkoordinaten"))
         self.machine_state.setText(f"● {state}")
         self.machine_state.setStyleSheet(f"color: {colour}; font-size: 14px;")
         if self.last_xyz is not None and self.link is not None:
             self.side_position.setText("\n".join(f"{axis} {value:9.3f}" for axis, value in zip("XYZ", self.last_xyz)))
         else:
             self.side_position.setText("X –\nY –\nZ –")
-        self.connect_button.setText("Trennen" if connected else "Verbinden")
-        self.motion_button.setText("Fahren sperren" if armed else "Fahren freigeben")
+        self.connect_button.setText(tr("Trennen") if connected else tr("Verbinden"))
+        self.motion_button.setText(tr("Fahren sperren") if armed else tr("Fahren freigeben"))
         self.motion_button.setEnabled(connected)
         busy = self.program_running()
         if self.camera:
@@ -2278,7 +2292,7 @@ class MainWindow(QMainWindow):
         self.connect_button.setEnabled(not busy)
         if busy:
             self.motion_button.setEnabled(False)
-            self.machine_state.setText("● Programm läuft")
+            self.machine_state.setText(tr("● Programm läuft"))
         live = self.sender_page.sender.report
         if live is not None and time.monotonic() - live["time"] < 2:
             self.last_watch = time.monotonic()     # the sender page already reads the position
@@ -2289,12 +2303,12 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event):
         if self.program_running():
-            self.status("Ein Programm läuft. Erst abbrechen oder das Ende abwarten.")
+            self.status(tr("Ein Programm läuft. Erst abbrechen oder das Ende abwarten."))
             event.ignore()
             return
         if self.job is not None:
             self.abort()
-            self.status("Maschine wird angehalten. Danach noch einmal schließen.")
+            self.status(tr("Maschine wird angehalten. Danach noch einmal schließen."))
             event.ignore()
             return
         self.timer.stop()

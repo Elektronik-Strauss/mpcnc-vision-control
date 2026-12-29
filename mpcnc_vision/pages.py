@@ -9,9 +9,11 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout
                                QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMenu, QPushButton, QSpinBox, QToolButton, QVBoxLayout, QWidget)
 
+from . import i18n
 from .devices import BACKENDS
+from .i18n import tr
 from .setup_ui import FeatureForm, LinkForm
-from .store import LINK_RANGES, Carrier
+from .store import LINK_RANGES, Carrier, save_language
 from .widgets import info
 
 
@@ -107,7 +109,7 @@ class PlatePreview(QWidget):
         painter.fillRect(self.rect(), QColor("#f7fafb"))
         if self.carrier is None:
             painter.setPen(QColor("#586971"))
-            painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "Keine Platte gewählt")
+            painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, tr("Keine Platte gewählt"))
             return
         taught = self.carrier.calibration_tag != ""
         points = [list(map(float, p)) for p in self.carrier.references]
@@ -159,12 +161,12 @@ class PlatePreview(QWidget):
         painter.setPen(QPen(QColor("#8e3439"), 2))
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawEllipse(zero, 7, 7)
-        painter.drawText(QRectF(zero.x() - 60, zero.y() - 26, 120, 18), Qt.AlignmentFlag.AlignCenter, "Nullpunkt")
+        painter.drawText(QRectF(zero.x() - 60, zero.y() - 26, 120, 18), Qt.AlignmentFlag.AlignCenter, tr("Nullpunkt"))
         painter.setPen(QColor("#586971"))
         painter.setFont(self.font())
         painter.drawText(QRectF(8, 4, self.width() - 16, 18), Qt.AlignmentFlag.AlignLeft,
-                         f"QR-Code {self.carrier.marker_ids[0]} · "
-                         f"{'eingelernt' if taught else 'noch nicht eingelernt'}")
+                         tr("QR-Code {} · {}").format(
+                            self.carrier.marker_ids[0], tr("eingelernt") if taught else tr("noch nicht eingelernt")))
 
 
 class CarrierPage(QWidget):
@@ -179,7 +181,7 @@ class CarrierPage(QWidget):
         self.list = QListWidget()
         self.list.currentItemChanged.connect(self.selected)
         left.addWidget(self.list, 1)
-        left.addWidget(big_button(window, "Neue Platte", self.new_plate, primary=True))
+        left.addWidget(big_button(window, tr("Neue Platte"), self.new_plate, primary=True))
         right = QVBoxLayout()
         root.addLayout(right, 3)
 
@@ -191,16 +193,16 @@ class CarrierPage(QWidget):
         picture.addWidget(self.preview, 1)
         line = QHBoxLayout()
         picture.addLayout(line)
-        line.addWidget(big_button(window, "Platte fotografieren", window.photograph_plate,
-                                  tip="Die Kamera fährt die Platte ab. Das Foto liegt danach hinter dieser "
-                                      "Zeichnung und hinter der Vorschau im Sender."))
+        line.addWidget(big_button(window, tr("Platte fotografieren"), window.photograph_plate,
+                                  tip=tr("Die Kamera fährt die Platte ab. Das Foto liegt danach hinter dieser "
+                                         "Zeichnung und hinter der Vorschau im Sender.")))
         line.addStretch()
-        teach_frame, teach = card("Einlernen", "Einmal je Platte. Kreuz A unten links, B oben links, C unten rechts. "
-                                               "Bleibt gespeichert.")
+        teach_frame, teach = card(tr("Einlernen"), tr("Einmal je Platte. Kreuz A unten links, B oben links, C unten "
+                                                  "rechts. Bleibt gespeichert."))
         top.addWidget(teach_frame, 2)
-        teach.addWidget(big_button(window, "Mit Kamera einlernen", lambda: window.open_plate_window("teach"),
+        teach.addWidget(big_button(window, tr("Mit Kamera einlernen"), lambda: window.open_plate_window("teach"),
                                    primary=True))
-        other = QLabel("Oder Fräserspitze auf das Kreuz fahren:")
+        other = QLabel(tr("Oder Fräserspitze auf das Kreuz fahren:"))
         other.setObjectName("hint")
         other.setWordWrap(True)
         teach.addWidget(other)
@@ -209,22 +211,22 @@ class CarrierPage(QWidget):
             holder = QWidget()
             line = QHBoxLayout(holder)
             line.setContentsMargins(0, 0, 0, 0)
-            line.addWidget(big_button(window, f"Kreuz {label} hier", lambda i=index: window.teach_reference(i)))
+            line.addWidget(big_button(window, tr("Kreuz {} hier").format(label), lambda i=index: window.teach_reference(i)))
             value = QLabel("")
             value.setObjectName("hint")
             line.addWidget(value, 1)
             self.teach_labels.append(value)
             teach.addWidget(holder if label != "D" else window.gate("cross_d", holder))
         line = QHBoxLayout()
-        line.addWidget(big_button(window, "Nullpunkt hier", window.teach_origin,
-                                  tip="Fräserspitze auf X0/Y0 deines CAM-Programms fahren, dann drücken."))
+        line.addWidget(big_button(window, tr("Nullpunkt hier"), window.teach_origin,
+                                  tip=tr("Fräserspitze auf X0/Y0 deines CAM-Programms fahren, dann drücken.")))
         self.origin_label = QLabel("")
         self.origin_label.setObjectName("hint")
         line.addWidget(self.origin_label, 1)
         teach.addLayout(line)
         teach.addStretch()
 
-        form_frame, form_box = card("Angaben")
+        form_frame, form_box = card(tr("Angaben"))
         right.addWidget(form_frame)
         form = wrapping_form()
         form_box.addLayout(form)
@@ -236,14 +238,14 @@ class CarrierPage(QWidget):
         self.program = QLabel("–")
         self.program.setWordWrap(True)
         program_line.addWidget(self.program, 1)
-        program_line.addWidget(big_button(window, "Datei wählen …", window.assign_program))
+        program_line.addWidget(big_button(window, tr("Datei wählen …"), window.assign_program))
         form.addRow("Name", self.name)
-        form.addRow("Nummer", self.number)
-        form.addRow("QR-Code-Nummer", self.code)
+        form.addRow(tr("Nummer"), self.number)
+        form.addRow(tr("QR-Code-Nummer"), self.code)
         self.form = form
-        form.addRow("CNC-Programm", program_line)
+        form.addRow(tr("CNC-Programm"), program_line)
 
-        self.advanced = QCheckBox("Toleranzen und Fahrbereich")
+        self.advanced = QCheckBox(tr("Toleranzen und Fahrbereich"))
         form_box.addWidget(self.advanced)
         self.extra = QWidget()
         extra = QGridLayout(self.extra)
@@ -251,19 +253,19 @@ class CarrierPage(QWidget):
         self.fields = {}
         tolerance = wrapping_form()
         for key, label, low, high, suffix in (
-                ("distance_tol", "Abstandstoleranz", .01, 5, " mm"), ("residual_tol", "Restfehler je Kreuz", .01, 5, " mm"),
-                ("max_angle", "Max. Drehung", .1, 45, " °"), ("max_shift", "Max. Verschiebung", .1, 500, " mm")):
+                ("distance_tol", tr("Abstandstoleranz"), .01, 5, " mm"), ("residual_tol", tr("Restfehler je Kreuz"), .01, 5, " mm"),
+                ("max_angle", tr("Max. Drehung"), .1, 45, " °"), ("max_shift", tr("Max. Verschiebung"), .1, 500, " mm")):
             self.fields[key] = spin(low, high, 1, 3, suffix)
             tolerance.addRow(label, self.fields[key])
         height = wrapping_form()
         for key, label, low, high, suffix in (
-                ("nominal_z", "Nennhöhe Oberfläche", -500, 500, " mm"), ("max_z_error", "Max. Höhenabweichung", .01, 50, " mm"),
-                ("max_height_span", "Max. Höhenspanne", .01, 50, " mm"),
-                ("max_height_residual", "Max. Ebenenabweichung", .01, 50, " mm"), ("max_tilt", "Max. Neigung", .01, 45, " °")):
+                ("nominal_z", tr("Nennhöhe Oberfläche"), -500, 500, " mm"), ("max_z_error", tr("Max. Höhenabweichung"), .01, 50, " mm"),
+                ("max_height_span", tr("Max. Höhenspanne"), .01, 50, " mm"),
+                ("max_height_residual", tr("Max. Ebenenabweichung"), .01, 50, " mm"), ("max_tilt", tr("Max. Neigung"), .01, 45, " °")):
             self.fields[key] = spin(low, high, 0, 3, suffix)
             height.addRow(label, self.fields[key])
         travel = wrapping_form()
-        self.use_limits = QCheckBox("Fahrbereich begrenzen")
+        self.use_limits = QCheckBox(tr("Fahrbereich begrenzen"))
         travel.addRow(self.use_limits)
         self.limit_fields = {}
         for key, label in (("min", "Minimum X/Y/Z"), ("max", "Maximum X/Y/Z")):
@@ -276,11 +278,11 @@ class CarrierPage(QWidget):
         self.limit_fields["clearance"] = spin(-5000, 5000, 30, 1)
         self.limit_fields["max_feed"] = spin(1, 5000, 500, 0, " mm/min")
         self.limit_fields["margin"] = spin(0, 100, 1, 1)
-        travel.addRow("Sichere Z-Höhe", self.limit_fields["clearance"])
-        travel.addRow("Max. Vorschub", self.limit_fields["max_feed"])
-        travel.addRow("Randabstand", self.limit_fields["margin"])
+        travel.addRow(tr("Sichere Z-Höhe"), self.limit_fields["clearance"])
+        travel.addRow(tr("Max. Vorschub"), self.limit_fields["max_feed"])
+        travel.addRow(tr("Randabstand"), self.limit_fields["margin"])
         # One below the other: side by side the fields were squeezed in smaller windows.
-        for row, (title, block) in enumerate((("Toleranzen", tolerance), ("Höhe", height), ("Fahrbereich", travel))):
+        for row, (title, block) in enumerate(((tr("Toleranzen"), tolerance), (tr("Höhe"), height), (tr("Fahrbereich"), travel))):
             heading = QLabel(title)
             heading.setObjectName("cardtitle")
             heading.setStyleSheet("font-size: 13px; margin-top: 8px;")
@@ -292,17 +294,17 @@ class CarrierPage(QWidget):
 
         buttons = QHBoxLayout()
         right.addLayout(buttons)
-        buttons.addWidget(big_button(window, "Änderungen speichern", self.save, primary=True))
+        buttons.addWidget(big_button(window, tr("Änderungen speichern"), self.save, primary=True))
         buttons.addStretch()
-        buttons.addWidget(more_menu(window, "Mehr …", [
-            ("Kreuze drucken (PDF)", window.cross_sheet),
-            ("Kreuz D entfernen", window.remove_d, "cross_d"),
-            ("QR-Etikett drucken (PDF)", window.workpiece_sheet, "labels"),
-            ("QR-Marker als Bild speichern", window.generate_markers, "labels"),
-            ("Mit QR-Etikett einlernen", window.teach, "labels"),
+        buttons.addWidget(more_menu(window, tr("Mehr …"), [
+            (tr("Kreuze drucken (PDF)"), window.cross_sheet),
+            (tr("Kreuz D entfernen"), window.remove_d, "cross_d"),
+            (tr("QR-Etikett drucken (PDF)"), window.workpiece_sheet, "labels"),
+            (tr("QR-Marker als Bild speichern"), window.generate_markers, "labels"),
+            (tr("Mit QR-Etikett einlernen"), window.teach, "labels"),
             None,
-            ("Platte löschen", window.delete_carrier),
-            ("Als Text bearbeiten", window.edit_carrier, "expert"),
+            (tr("Platte löschen"), window.delete_carrier),
+            (tr("Als Text bearbeiten"), window.edit_carrier, "expert"),
         ]))
         right.addStretch()
 
@@ -314,7 +316,7 @@ class CarrierPage(QWidget):
         self.list.blockSignals(True)
         self.list.clear()
         for carrier in carriers:
-            item = QListWidgetItem(f"{carrier.name}\n{carrier.id} · {'eingelernt' if carrier.calibration_tag else 'neu'}")
+            item = QListWidgetItem(f"{carrier.name}\n{carrier.id} · {tr("eingelernt") if carrier.calibration_tag else tr("neu")}")
             item.setData(Qt.ItemDataRole.UserRole, carrier.id)
             self.list.addItem(item)
             if carrier.id == current:
@@ -351,33 +353,33 @@ class CarrierPage(QWidget):
         self.name.setText(carrier.name)
         self.number.setText(carrier.id)
         self.code.setValue(carrier.marker_ids[0])
-        self.program.setText(carrier.program or "noch keine Datei")
+        self.program.setText(carrier.program or tr("noch keine Datei"))
         pending = self.window.spindle_refs.get(carrier.id, {})
         for index, label in enumerate(self.teach_labels):
             if index == 3 and index not in pending:
                 if len(carrier.references) == 4:
                     gap = ((carrier.references[3][0] - carrier.references[0][0]) ** 2
                            + (carrier.references[3][1] - carrier.references[0][1]) ** 2) ** 0.5
-                    label.setText(f"✓ {gap:.2f} mm von A")
+                    label.setText(tr("✓ {:.2f} mm von A").format(gap))
                 else:
-                    label.setText("optional")
+                    label.setText(tr("optional"))
                 continue
             if index in pending:
                 x, y = pending[index]
-                label.setText(f"gemerkt X {x:.2f} / Y {y:.2f}")
+                label.setText(tr("gemerkt X {:.2f} / Y {:.2f}").format(x, y))
             elif carrier.calibration_tag:
-                way = "Kamera" if carrier.calibration_tag == "kamera" else (
-                    "Spitze" if carrier.calibration_tag == "spindel" else "Etikett")
+                way = tr("Kamera") if carrier.calibration_tag == "kamera" else (
+                    tr("Spitze") if carrier.calibration_tag == "spindel" else tr("Etikett"))
                 if index == 0:
-                    label.setText(f"✓ mit {way}")
+                    label.setText(tr("✓ mit {}").format(way))
                 else:
                     gap = ((carrier.references[index][0] - carrier.references[0][0]) ** 2
                            + (carrier.references[index][1] - carrier.references[0][1]) ** 2) ** 0.5
-                    label.setText(f"✓ {gap:.2f} mm von A")
+                    label.setText(tr("✓ {:.2f} mm von A").format(gap))
             else:
-                label.setText("offen")
+                label.setText(tr("offen"))
         x, y = (carrier.origin[0] - carrier.references[0][0], carrier.origin[1] - carrier.references[0][1])
-        self.origin_label.setText(f"{x:+.2f} / {y:+.2f} mm von A" if carrier.calibration_tag else "offen")
+        self.origin_label.setText(tr("{:+.2f} / {:+.2f} mm von A").format(x, y) if carrier.calibration_tag else tr("offen"))
         for key, widget in self.fields.items():
             widget.setValue(getattr(carrier, key))
         self.use_limits.setChecked(bool(carrier.limits))
@@ -412,56 +414,59 @@ class CarrierPage(QWidget):
                       "keepouts": old.limits.get("keepouts", []) if old.limits else []}
         name = self.name.text().strip()
         if not name:
-            raise ValueError("Name eintragen")
+            raise ValueError(tr("Name eintragen"))
         self.window.save_carrier(replace(old, name=name, marker_ids=ids, limits=limits, **values), old.id)
-        self.window.status(f"Platte „{name}“ gespeichert")
+        self.window.status(tr("Platte „{}“ gespeichert").format(name))
 
     def new_plate(self):
         window = self.window
         window.real_carrier_mode()
-        number, ok = QInputDialog.getText(self, "Neue Platte", "Nummer der Platte, z. B. P-0001")
+        number, ok = QInputDialog.getText(self, tr("Neue Platte"), tr("Nummer der Platte, z. B. P-0001"))
         if not ok or not number.strip():
             return
         number = number.strip()
         if number in window.carriers:
-            raise ValueError("Diese Nummer gibt es schon")
-        name, ok = QInputDialog.getText(self, "Neue Platte", "Name, z. B. Frontplatte", text=f"Platte {number}")
+            raise ValueError(tr("Diese Nummer gibt es schon"))
+        name, ok = QInputDialog.getText(self, tr("Neue Platte"), tr("Name, z. B. Frontplatte"), text=tr("Platte {}").format(
+                number))
         if not ok:
             return
         free = window.free_marker_ids()
         code = free[0]
         if window.has("labels"):
-            code, ok = QInputDialog.getInt(self, "Neue Platte", "Nummer des QR-Etiketts", code, 0, 999)
+            code, ok = QInputDialog.getInt(self, tr("Neue Platte"), tr("Nummer des QR-Etiketts"), code, 0, 999)
             if not ok:
                 return
         others = [key for key in free if key != code][:2]
-        carrier = Carrier(id=number, name=name.strip() or f"Platte {number}", dimensions=[100.0, 100.0],
+        carrier = Carrier(id=number, name=name.strip() or tr("Platte {}").format(number), dimensions=[100.0, 100.0],
                           marker_ids=[code, *others], references=[[0.0, 0.0], [0.0, 100.0], [100.0, 0.0]],
                           origin=[0.0, 0.0], program="", limits={}, height_positions=[], calibration_tag="")
         window.save_carrier(carrier)
-        window.status(f"Platte {number} angelegt. Jetzt „Mit Kamera einlernen“ drücken.")
+        window.status(tr("Platte {} angelegt. Jetzt „Mit Kamera einlernen“ drücken.").format(number))
 
 
 # key: (label, tooltip, decimals, unit, functions that use it; none = always)
 LINK_FIELDS = {
-    "jog_feed": ("Tempo Steuerkreuz", "", 0, " mm/min", ()),
-    "camera_feed": ("Tempo bei Kamerafahrten", "So schnell fährt die Maschine beim Nullen und Kalibrieren.",
+    "jog_feed": (tr("Tempo Steuerkreuz"), "", 0, " mm/min", ()),
+    "camera_feed": (tr("Tempo bei Kamerafahrten"), tr("So schnell fährt die Maschine beim Nullen und Kalibrieren."),
                     0, " mm/min", ()),
-    "probe_travel": ("Antastweg", "So weit fährt Z beim Antasten höchstens nach unten.", 0, " mm", ("touch_plate",)),
-    "probe_feed": ("Antasttempo", "", 0, " mm/min", ("touch_plate",)),
-    "probe_slow_feed": ("Antasttempo beim zweiten Mal", "", 0, " mm/min", ("touch_plate",)),
-    "surface_step": ("Rasterabstand", "Abstand der Punkte beim Abtasten der Oberfläche.", 0, " mm", ("surface",)),
-    "surface_height": ("Fahrhöhe beim Abtasten", "So hoch über der Tastfläche fährt der Fräser von Punkt zu Punkt.",
+    "probe_travel": (tr("Antastweg"), tr("So weit fährt Z beim Antasten höchstens nach unten."), 0, " mm", ("touch_plate",)),
+    "probe_feed": (tr("Antasttempo"), "", 0, " mm/min", ("touch_plate",)),
+    "probe_slow_feed": (tr("Antasttempo beim zweiten Mal"), "", 0, " mm/min", ("touch_plate",)),
+    "surface_step": (tr("Rasterabstand"), tr("Abstand der Punkte beim Abtasten der Oberfläche."), 0, " mm", ("surface",)),
+    "surface_height": (tr("Fahrhöhe beim Abtasten"), tr("So hoch über der Tastfläche fährt der Fräser von Punkt zu "
+                                                    "Punkt."),
                        1, " mm", ("surface",)),
-    "surface_reach": ("Größte Höhenabweichung", "Liegt ein Punkt weiter neben Z0, bricht das Abtasten ab.", 1, " mm",
+    "surface_reach": (tr("Größte Höhenabweichung"), tr("Liegt ein Punkt weiter neben Z0, bricht das Abtasten ab."), 1, " mm",
                       ("surface",)),
-    "check_height": ("Höhe bei „Nullpunkt prüfen“", "So hoch über Z0 hält der Fräser an.", 1, " mm", ("sender",)),
-    "enter_hold": ("Enter halten zum Starten", "", 1, " s", ("sender",)),
-    "switch_tolerance": ("Toleranz Endschalter", "Weicht der Endschalter stärker ab, gilt das als Schrittverlust.",
+    "check_height": (tr("Höhe bei „Nullpunkt prüfen“"), tr("So hoch über Z0 hält der Fräser an."), 1, " mm", ("sender",)),
+    "enter_hold": (tr("Enter halten zum Starten"), "", 1, " s", ("sender",)),
+    "switch_tolerance": (tr("Toleranz Endschalter"), tr("Weicht der Endschalter stärker ab, gilt das als "
+                                                    "Schrittverlust."),
                          2, " mm", ("end_switches",)),
-    "timeout": ("Antwortzeit", "So lange wartet die App auf eine Antwort der Steuerung.", 1, " s", ("expert",)),
-    "move_timeout": ("Max. Fahrzeit", "Längste erlaubte Dauer einer Fahrt.", 0, " s", ("expert",)),
-    "measurement_max_age": ("Einmessung gültig", "Danach muss die Platte neu genullt werden.", 0, " s", ("expert",)),
+    "timeout": (tr("Antwortzeit"), tr("So lange wartet die App auf eine Antwort der Steuerung."), 1, " s", ("expert",)),
+    "move_timeout": (tr("Max. Fahrzeit"), tr("Längste erlaubte Dauer einer Fahrt."), 0, " s", ("expert",)),
+    "measurement_max_age": (tr("Einmessung gültig"), tr("Danach muss die Platte neu genullt werden."), 0, " s", ("expert",)),
 }
 
 
@@ -474,7 +479,7 @@ class SettingsPage(QWidget):
         root = QHBoxLayout(self)
         left = QVBoxLayout()
         root.addLayout(left, 1)
-        frame, machine = card("Steuerung")
+        frame, machine = card(tr("Steuerung"))
         left.addWidget(frame)
         self.link = LinkForm(window.link_cfg)
         machine.addWidget(self.link)
@@ -489,29 +494,37 @@ class SettingsPage(QWidget):
         self.sides = {}
         for axis in "xy":
             box = QComboBox()
-            box.addItem("links (X−)" if axis == "x" else "vorn (Y−)", -1)
-            box.addItem("rechts (X+)" if axis == "x" else "hinten (Y+)", 1)
-            box.setToolTip("Auf welcher Seite der Maschine sitzt der Endschalter?")
+            box.addItem(tr("links (X−)") if axis == "x" else tr("vorn (Y−)"), -1)
+            box.addItem(tr("rechts (X+)") if axis == "x" else tr("hinten (Y+)"), 1)
+            box.setToolTip(tr("Auf welcher Seite der Maschine sitzt der Endschalter?"))
             self.sides[axis] = box
-            self.link_form.addRow(f"Endschalter {axis.upper()}", box)
-        self.manual_spindle = QCheckBox("Spindel wird von Hand eingeschaltet")
-        self.manual_spindle.setToolTip("Vor dem Start daran erinnern")
+            self.link_form.addRow(tr("Endschalter {}").format(axis.upper()), box)
+        self.manual_spindle = QCheckBox(tr("Spindel wird von Hand eingeschaltet"))
+        self.manual_spindle.setToolTip(tr("Vor dem Start daran erinnern"))
         self.link_form.addRow(self.manual_spindle)
-        self.beside = QCheckBox("Ausgerichtetes Programm neben die Originaldatei legen")
-        self.beside.setToolTip("Sonst liegt es nur im Datenordner der App.")
+        self.beside = QCheckBox(tr("Ausgerichtetes Programm neben die Originaldatei legen"))
+        self.beside.setToolTip(tr("Sonst liegt es nur im Datenordner der App."))
         self.link_form.addRow(self.beside)
-        machine.addWidget(big_button(window, "Speichern", self.save_link, primary=True))
-        machine.addWidget(more_menu(window, "Mehr …", [
-            ("Als Text bearbeiten", lambda: window.edit_settings(False), "expert")]))
+        machine.addWidget(big_button(window, tr("Speichern"), self.save_link, primary=True))
+        machine.addWidget(more_menu(window, tr("Mehr …"), [
+            (tr("Als Text bearbeiten"), lambda: window.edit_settings(False), "expert")]))
+        frame, language = card(tr("Sprache"), tr("Gilt ab dem nächsten Start."))
+        left.addWidget(frame)
+        self.language = QComboBox()
+        for code, title in i18n.LANGUAGES.items():
+            self.language.addItem(title, code)
+        self.language.setCurrentIndex(self.language.findData(i18n.language))
+        self.language.activated.connect(self.save_language)
+        language.addWidget(self.language)
         left.addStretch()
 
         right = QVBoxLayout()
         root.addLayout(right, 1)
-        frame, functions = card("Funktionen", "Was du nicht brauchst, blendet die App aus.")
+        frame, functions = card(tr("Funktionen"), tr("Was du nicht brauchst, blendet die App aus."))
         right.addWidget(frame)
         self.features = FeatureForm(window.features, columns=2, changed=self.save_features)
         functions.addWidget(self.features)
-        camera_frame, camera = card("Kamera", "Die Kamera selbst wählst du oben rechts.")
+        camera_frame, camera = card(tr("Kamera"), tr("Die Kamera selbst wählst du oben rechts."))
         right.addWidget(camera_frame)
         form = wrapping_form()
         camera.addLayout(form)
@@ -521,44 +534,44 @@ class SettingsPage(QWidget):
         self.fps = QSpinBox()
         self.fps.setRange(1, 120)
         self.backend = QComboBox()
-        for value, text in ({"ANY": "automatisch"} | BACKENDS.get(sys.platform, {})).items():
+        for value, text in ({"ANY": tr("automatisch")} | BACKENDS.get(sys.platform, {})).items():
             self.backend.addItem(text, value)
         self.frames = QSpinBox()
         self.frames.setRange(3, 25)
         self.min_focus = spin(0, 1e5, 12, 1, "")
         self.height_tol = spin(.005, 1, .08, 3)
         self.settle = spin(0, 5, .6, 2, " s")
-        form.addRow("Auflösung", self.resolution)
-        form.addRow("Bilder pro Sekunde", self.fps)
-        form.addRow("Treiber", self.backend)
-        form.addRow("Bilder pro Messung", self.frames)
-        form.addRow("Mindest-Schärfe", self.min_focus)
-        form.addRow("Höhentoleranz", self.height_tol)
-        form.addRow("Ruhezeit nach dem Fahren", self.settle)
+        form.addRow(tr("Auflösung"), self.resolution)
+        form.addRow(tr("Bilder pro Sekunde"), self.fps)
+        form.addRow(tr("Treiber"), self.backend)
+        form.addRow(tr("Bilder pro Messung"), self.frames)
+        form.addRow(tr("Mindest-Schärfe"), self.min_focus)
+        form.addRow(tr("Höhentoleranz"), self.height_tol)
+        form.addRow(tr("Ruhezeit nach dem Fahren"), self.settle)
         self.rotation = QComboBox()
-        for degrees, text in ((0, "0° (wie geliefert)"), (90, "90° rechts herum"), (180, "180°"),
-                              (270, "90° links herum")):
+        for degrees, text in ((0, tr("0° (wie geliefert)")), (90, tr("90° rechts herum")), (180, "180°"),
+                              (270, tr("90° links herum"))):
             self.rotation.addItem(text, degrees)
-        self.mirror = QCheckBox("Bild spiegeln (links ↔ rechts)")
-        form.addRow("Bild drehen", self.rotation)
+        self.mirror = QCheckBox(tr("Bild spiegeln (links ↔ rechts)"))
+        form.addRow(tr("Bild drehen"), self.rotation)
         form.addRow("", self.mirror)
-        self.eco = QCheckBox("Sparmodus für langsame Rechner")
-        self.eco.setToolTip("Weniger Bilder pro Sekunde, vor allem während ein Programm läuft. Die Messung bleibt "
-                            "gleich genau.")
+        self.eco = QCheckBox(tr("Sparmodus für langsame Rechner"))
+        self.eco.setToolTip(tr("Weniger Bilder pro Sekunde, vor allem während ein Programm läuft. Die Messung "
+                               "bleibt gleich genau."))
         form.addRow("", self.eco)
-        self.rotation.setToolTip("Ändert nur die Anzeige und wirkt sofort.")
-        self.mirror.setToolTip("Ändert nur die Anzeige und wirkt sofort.")
+        self.rotation.setToolTip(tr("Ändert nur die Anzeige und wirkt sofort."))
+        self.mirror.setToolTip(tr("Ändert nur die Anzeige und wirkt sofort."))
         self.rotation.currentIndexChanged.connect(self.view_changed)
         self.mirror.toggled.connect(self.view_changed)
-        cameras_label = QLabel("Kameras zur Auswahl")
+        cameras_label = QLabel(tr("Kameras zur Auswahl"))
         cameras_label.setWordWrap(True)
         camera.addWidget(cameras_label)
         self.camera_list = QListWidget()
         self.camera_list.setMaximumHeight(120)
         camera.addWidget(self.camera_list)
-        camera.addWidget(big_button(window, "Speichern", self.save_camera, primary=True))
-        camera.addWidget(more_menu(window, "Mehr …", [
-            ("Als Text bearbeiten", lambda: window.edit_settings(True), "expert")]))
+        camera.addWidget(big_button(window, tr("Speichern"), self.save_camera, primary=True))
+        camera.addWidget(more_menu(window, tr("Mehr …"), [
+            (tr("Als Text bearbeiten"), lambda: window.edit_settings(True), "expert")]))
         right.addStretch()
         self.load()
 
@@ -613,7 +626,7 @@ class SettingsPage(QWidget):
         names = list(dict.fromkeys([name for _, name in self.window.devices] + list(cam["hidden"])))
         self.camera_list.clear()
         for name in names:
-            item = QListWidgetItem(name + (" · gerade gewählt" if name == cam["device_name"] else ""))
+            item = QListWidgetItem(name + (tr(" · gerade gewählt") if name == cam["device_name"] else ""))
             item.setData(Qt.ItemDataRole.UserRole, name)
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             item.setCheckState(Qt.CheckState.Unchecked if name in cam["hidden"] else Qt.CheckState.Checked)
@@ -624,16 +637,22 @@ class SettingsPage(QWidget):
         values |= {f"switch_side_{axis}": box.currentData() for axis, box in self.sides.items()}
         values |= {"manual_spindle": self.manual_spindle.isChecked(), "beside_source": self.beside.isChecked()}
         self.window.apply_settings(False, self.window.link_cfg | values)
-        self.window.status("Gespeichert.")
+        self.window.status(tr("Gespeichert."))
 
     def save_features(self):
         """Counts at once. Refused while a program runs, because the page of it could vanish."""
         window = self.window
         if window.program_running() or window.job is not None:
             self.features.load(window.features)
-            window.status("Gerade nicht möglich, die Maschine arbeitet.")
+            window.status(tr("Gerade nicht möglich, die Maschine arbeitet."))
             return
         window.set_features(self.features.values())
+
+    def save_language(self, *_):
+        code = self.language.currentData()
+        save_language(self.window.directory, code)
+        self.window.status({"de": "Sprache: Deutsch, ab dem nächsten Start.",
+                            "en": "Language: English, from the next start."}[code])
 
     def save_camera(self):
         width, height = self.resolution.currentData()
@@ -646,6 +665,7 @@ class SettingsPage(QWidget):
                              for i in range(self.camera_list.count())
                              if self.camera_list.item(i).checkState() == Qt.CheckState.Unchecked]}
         if self.window.camera_cfg["device_name"] in values["hidden"]:
-            raise ValueError("Die gerade gewählte Kamera kann nicht ausgeblendet werden. Erst oben eine andere wählen.")
+            raise ValueError(tr("Die gerade gewählte Kamera kann nicht ausgeblendet werden. Erst oben eine andere "
+                                "wählen."))
         self.window.apply_settings(True, self.window.camera_cfg | values)
-        self.window.status("Kamera gespeichert")
+        self.window.status(tr("Kamera gespeichert"))

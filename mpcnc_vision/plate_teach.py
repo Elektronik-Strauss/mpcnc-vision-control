@@ -21,6 +21,7 @@ import numpy as np
 
 from .cross_calibration import approach, measure
 from .geometry import plate_alignment, project, signed_area, skew_alignment
+from .i18n import tr
 
 LOG = logging.getLogger(__name__)
 
@@ -121,9 +122,9 @@ class PlateRun:
         """Slow straight move at the current Z, split into read-back parts, never outside the bound."""
         target = np.asarray(target, float)
         if self.bound is not None and np.linalg.norm(target - self.bound[0]) > self.bound[1]:
-            raise ValueError(f"Die Fahrt wäre {np.linalg.norm(target - self.bound[0]):.0f} mm von der Stellung über dem "
-                             f"ersten Kreuz entfernt, für diese Platte sind höchstens {self.bound[1]:.0f} mm "
-                             "vorgesehen. Abgebrochen.")
+            raise ValueError(tr("Die Fahrt wäre {:.0f} mm von der Stellung über dem ersten Kreuz entfernt, für "
+                                "diese Platte sind höchstens {:.0f} mm vorgesehen. Abgebrochen.").format(
+                                np.linalg.norm(target - self.bound[0]), self.bound[1]))
         here = np.asarray(self.controller.stable_position()[:2])
         steps = max(1, int(np.ceil(np.linalg.norm(target - here) / SEGMENT)))
         for index in range(1, steps):
@@ -146,7 +147,7 @@ class PlateRun:
     # -- one cross --------------------------------------------------------------------------
     def _pixel(self, label, near_raw, search):
         raw = measure(self.camera, self.controller, near_raw, search=search, folder=self.folder,
-                      where=f" (Kreuz {label})", name=f"Kreuz {label}")
+                      where=tr(" (Kreuz {})").format(label), name=tr("Kreuz {}").format(label))
         return to_undistorted(raw, self.intrinsics)
 
     def centre_on(self, label, *, near=None, search=1.0):
@@ -155,8 +156,8 @@ class PlateRun:
         if self.z is None:
             self.z = start[2]
         elif abs(start[2] - self.z) > 0.05:
-            raise ValueError(f"Z hat sich seit Kreuz A verändert ({self.z:.2f} → {start[2]:.2f} mm). "
-                             "Alle Kreuze auf derselben Höhe messen.")
+            raise ValueError(tr("Z hat sich seit Kreuz A verändert ({:.2f} → {:.2f} mm). Alle Kreuze auf derselben "
+                                "Höhe messen.").format(self.z, start[2]))
         centre = image_centre(self.camera)
         spindle = np.asarray(start[:2], float)
         guess = centre if near is None else np.asarray(near, float)
@@ -164,13 +165,14 @@ class PlateRun:
             pixel = self._pixel(label, to_raw(guess, self.intrinsics), search)
         except ValueError as error:
             if near is not None:
-                raise NotFound(label, f"An der angeklickten Stelle wurde kein Kreuz {label} erkannt. Genauer auf die "
-                               f"Kreuzmitte klicken oder Kreuz {label} mit dem Steuerkreuz genau ins Fadenkreuz "
-                               f"fahren und „{label} steht genau im Fadenkreuz“ drücken.") from error
-            raise NotFound(label, f"Kreuz {label} nicht sicher erkannt. Kamera ungefähr über Kreuz {label} fahren "
-                           f"und im Livebild auf die Kreuzmitte klicken, dann „{label} hier suchen“. Oder Kreuz "
-                           f"{label} genau ins Fadenkreuz fahren und „{label} steht genau im Fadenkreuz“.\n\n"
-                           f"Details: {error}") from error
+                raise NotFound(label, tr("An der angeklickten Stelle wurde kein Kreuz {} erkannt. Genauer auf die "
+                                         "Kreuzmitte klicken oder Kreuz {} mit dem Steuerkreuz genau ins "
+                                         "Fadenkreuz fahren und „{} steht genau im Fadenkreuz“ drücken.").format(
+                                         label, label, label)) from error
+            raise NotFound(label, tr("Kreuz {} nicht sicher erkannt. Kamera ungefähr über Kreuz {} fahren und im "
+                                     "Livebild auf die Kreuzmitte klicken, dann „{} hier suchen“. Oder Kreuz {} "
+                                     "genau ins Fadenkreuz fahren und „{} steht genau im Fadenkreuz“.\n\nDetails: "
+                                     "{}").format(label, label, label, label, label, error)) from error
         samples = [(pixel, spindle)]
         for _ in range(5):
             if np.linalg.norm(pixel - centre) <= CENTRE_PX:
@@ -178,15 +180,15 @@ class PlateRun:
             point = spindle + self._off(pixel)
             target = point - self._off(centre)
             if np.linalg.norm(target - spindle) > CENTRE_STEP:
-                raise NotFound(label, f"Kreuz {label} liegt zu weit am Bildrand. Kamera näher heranfahren und "
-                               f"„{label} hier suchen“ drücken.")
-            self.say(f"Kreuz {label}: Kamera zentrieren …")
+                raise NotFound(label, tr("Kreuz {} liegt zu weit am Bildrand. Kamera näher heranfahren und „{} "
+                                         "hier suchen“ drücken.").format(label, label))
+            self.say(tr("Kreuz {}: Kamera zentrieren …").format(label))
             spindle = self._travel(target)
             pixel = self._pixel(label, to_raw(centre, self.intrinsics), 0.35)
             samples.append((pixel, spindle))
         else:
-            raise ValueError(f"Kreuz {label} lässt sich nicht zentrieren. Sitzt die Kamera fest, und passt "
-                             "die Kalibrierung „Kamera zur Spindel“ zu dieser Kamera?")
+            raise ValueError(tr("Kreuz {} lässt sich nicht zentrieren. Sitzt die Kamera fest, und passt die "
+                                "Kalibrierung „Kamera zur Spindel“ zu dieser Kamera?").format(label))
         self.controller.expect_position((*spindle, self.z), tolerance=0.01)
         if self.scale_error is None:
             self._check_height(label, samples, spindle + offset_mm(self.plane, pixel), spindle, centre)
@@ -201,7 +203,7 @@ class PlateRun:
         best = max(samples[:-1], key=lambda s: np.linalg.norm(offset_mm(self.plane, s[0])
                                                                 - offset_mm(self.plane, centre)), default=None)
         if best is None or np.linalg.norm(offset_mm(self.plane, best[0]) - offset_mm(self.plane, centre)) < 3:
-            self.say(f"Kreuz {label}: Höhe prüfen …")
+            self.say(tr("Kreuz {}: Höhe prüfen …").format(label))
             probe = self._travel(spindle + (PROBE, PROBE * 0.6))
             expected = centre + np.linalg.solve(self._jacobian(centre), -np.array([PROBE, PROBE * 0.6]))
             try:
@@ -214,20 +216,21 @@ class PlateRun:
         seen = best[1] + offset_mm(self.plane, best[0])
         error = float(np.dot(seen - point, d) / np.dot(d, d))
         if abs(error) > SCALE_LIMIT:
-            raise ValueError(f"Der Bildmaßstab weicht {error * 100:+.0f} % von der Kalibrierung ab. Ist das Bild "
-                             "scharf und steht die Kamera ungefähr auf Arbeitshöhe?")
+            raise ValueError(tr("Der Bildmaßstab weicht {:+.0f} % von der Kalibrierung ab. Ist das Bild scharf und "
+                                "steht die Kamera ungefähr auf Arbeitshöhe?").format(error * 100))
         self.scale_error = error
         distance = camera_distance(self.plane, self.intrinsics, centre)
         if distance:
             self.height_change = -error * distance
             if len(self.planes) >= 2:
-                self.notes.append(f"Kamerahöhe {self.height_change:+.1f} mm, ausgeglichen.")
+                self.notes.append(tr("Kamerahöhe {:+.1f} mm, ausgeglichen.").format(self.height_change))
             elif abs(self.height_change) > TILT_NOTE_MM:
-                self.notes.append(f"Kamerahöhe {self.height_change:+.1f} mm, ausgeglichen. Bei schräger Kamera kann der "
-                                  f"Nullpunkt um {abs(self.height_change) * 0.035:.2f} mm je Grad abweichen. Genauer: "
-                                  "Z anpassen oder bei „Kamera zur Spindel“ eine zweite Höhe dazunehmen.")
+                self.notes.append(tr("Kamerahöhe {:+.1f} mm, ausgeglichen. Bei schräger Kamera kann der Nullpunkt "
+                                     "um {:.2f} mm je Grad abweichen. Genauer: Z anpassen oder bei „Kamera zur "
+                                     "Spindel“ eine zweite Höhe dazunehmen.").format(
+                                     self.height_change, abs(self.height_change) * 0.035))
             else:
-                self.notes.append(f"Kamerahöhe {self.height_change:+.1f} mm, ausgeglichen.")
+                self.notes.append(tr("Kamerahöhe {:+.1f} mm, ausgeglichen.").format(self.height_change))
 
     def scale(self):
         """Measured mm per pixel relative to the calibration (1 = same height)."""
@@ -258,8 +261,8 @@ class PlateRun:
         if self.z is None:
             self.z = here[2]
         elif abs(here[2] - self.z) > 0.05:
-            raise ValueError(f"Z hat sich seit Kreuz A verändert ({self.z:.2f} → {here[2]:.2f} mm). "
-                             "Alle Kreuze auf derselben Höhe messen.")
+            raise ValueError(tr("Z hat sich seit Kreuz A verändert ({:.2f} → {:.2f} mm). Alle Kreuze auf derselben "
+                                "Höhe messen.").format(self.z, here[2]))
         spindle = np.asarray(here[:2], float)
         point = spindle + self._off(image_centre(self.camera))
         self.manual.add(label)
@@ -291,9 +294,10 @@ class PlateRun:
         """Drive the camera over the predicted cross, then centre. Raises NotFound if it is not there."""
         predicted = self.predict(label)
         if predicted is None:
-            raise NotFound(label, f"Kamera ungefähr über Kreuz {label} fahren und „{label} hier suchen“ drücken.")
+            raise NotFound(label, tr("Kamera ungefähr über Kreuz {} fahren und „{} hier suchen“ drücken.").format(
+                                     label, label))
         centre = image_centre(self.camera)
-        self.say(f"Fahre Kamera zu Kreuz {label} …")
+        self.say(tr("Fahre Kamera zu Kreuz {} …").format(label))
         self._travel(predicted - self._off(centre))
         uncertain = len(self.readings) < 2
         return self.centre_on(label, search=0.8 if uncertain else 0.4)
@@ -303,15 +307,15 @@ class PlateRun:
         look like skew, and three crosses alone cannot tell. The later reading of A is kept."""
         first = self.readings["A"]
         if "A" in self.manual:
-            self.notes.append("Kreuz A nicht nachgemessen (von Hand eingestellt).")
+            self.notes.append(tr("Kreuz A nicht nachgemessen (von Hand eingestellt)."))
             return
-        self.say("Kontrolle: fahre zurück zu Kreuz A und messe es noch einmal …")
+        self.say(tr("Kontrolle: fahre zurück zu Kreuz A und messe es noch einmal …"))
         self._travel(first.spindle)
         try:
             again = self.centre_on("A", search=0.35)
         except NotFound as error:
-            raise ValueError("Kontrolle nicht möglich: Kreuz A wurde am Ende nicht wiedergefunden. Bitte noch "
-                             "einmal von vorn.") from error
+            raise ValueError(tr("Kontrolle nicht möglich: Kreuz A wurde am Ende nicht wiedergefunden. Bitte noch "
+                                "einmal von vorn.")) from error
         self.drift = float(np.linalg.norm(np.subtract(again.point, first.point)))
         LOG.info("Kontrolle Kreuz A: Start (%.3f, %.3f), Ende (%.3f, %.3f), Unterschied %.3f mm",
                  *first.point, *again.point, self.drift)
@@ -320,9 +324,10 @@ class PlateRun:
         """Text if the machine moved during the run, else None."""
         if self.drift is None or self.drift <= RETURN_LIMIT:
             return None
-        return (f"Kreuz A liegt am Ende {self.drift:.2f} mm neben der ersten Messung (erlaubt {RETURN_LIMIT:g} mm). "
-                "Die Platte liegt fest, also hat die Maschine unterwegs Schritte verloren oder sich gesetzt. Bitte "
-                "noch einmal starten. Kommt es wieder: Riemen, Madenschrauben und Motorstrom prüfen.")
+        return (tr("Kreuz A liegt am Ende {:.2f} mm neben der ersten Messung (erlaubt {:g} mm). Die Platte liegt "
+                   "fest, also hat die Maschine unterwegs Schritte verloren oder sich gesetzt. Bitte noch einmal "
+                   "starten. Kommt es wieder: Riemen, Madenschrauben und Motorstrom prüfen.").format(
+                   self.drift, RETURN_LIMIT))
 
     def points(self):
         return [self.readings[label].point for label in self.labels if label in self.readings]
@@ -334,16 +339,16 @@ class PlateRun:
 def taught_geometry(points):
     points = np.asarray(points, float)
     if abs(signed_area(points)) < 1:
-        raise ValueError("Kreuze A, B, C liegen fast auf einer Linie. Richtige Kreuze angefahren?")
+        raise ValueError(tr("Kreuze A, B, C liegen fast auf einer Linie. Richtige Kreuze angefahren?"))
     if signed_area(points) > 0:  # A bottom left, B top left, C bottom right turns clockwise
-        raise ValueError("Reihenfolge stimmt nicht: A unten links, B oben links, C unten rechts.")
+        raise ValueError(tr("Reihenfolge stimmt nicht: A unten links, B oben links, C unten rechts."))
     if len(points) == 4:
         a, b, c, d = points
         # D top right: on the far side of the line B–C from A, away from all other crosses.
         side = lambda p: (c[0] - b[0]) * (p[1] - b[1]) - (c[1] - b[1]) * (p[0] - b[0])
         if side(a) * side(d) >= 0 or min(np.linalg.norm(d - p) for p in (a, b, c)) < 10:
-            raise ValueError("Kreuz D muss oben rechts liegen, gegenüber von A und mindestens 10 mm von den "
-                             "anderen Kreuzen entfernt.")
+            raise ValueError(tr("Kreuz D muss oben rechts liegen, gegenüber von A und mindestens 10 mm von den "
+                                "anderen Kreuzen entfernt."))
     return [[float(x), float(y)] for x, y in points]
 
 
@@ -421,10 +426,12 @@ class CentreCalibration:
     def _detect(self, near, search, number):
         try:
             raw = measure(self.camera, self.controller, to_raw(near, self.intrinsics), search=search,
-                          folder=self.folder, where=f" (Position {number} von {len(PROBES)})", name="Das Kreuz")
+                          folder=self.folder, where=tr(" (Position {} von {})").format(
+                                                       number, len(PROBES)), name=tr("Das Kreuz"))
         except ValueError as error:
-            raise NeedClick(number, f"Position {number} von {len(PROBES)}: Kreuz nicht sicher erkannt. Bitte im "
-                            f"Livebild genau auf die Kreuzmitte klicken, dann geht es weiter.\n\nDetails: {error}") from error
+            raise NeedClick(number, tr("Position {} von {}: Kreuz nicht sicher erkannt. Bitte im Livebild genau "
+                                       "auf die Kreuzmitte klicken, dann geht es weiter.\n\nDetails: {}").format(
+                                       number, len(PROBES), error)) from error
         return to_undistorted(raw, self.intrinsics)
 
     def _detect_or_click(self, clicked, number):
@@ -446,9 +453,9 @@ class CentreCalibration:
             try:
                 pixel, was_clicked = self._detect(self.centre(), 0.6, 1), False
             except NeedClick as error:
-                raise NeedClick(1, "Kreuz nicht sicher erkannt. Im Livebild genau auf die Kreuzmitte klicken, "
-                                "oder das Kreuz mit dem Steuerkreuz genau ins Fadenkreuz fahren und „Kreuz steht "
-                                f"genau im Fadenkreuz“ drücken.\n\nDetails: {error}") from error
+                raise NeedClick(1, tr("Kreuz nicht sicher erkannt. Im Livebild genau auf die Kreuzmitte klicken, "
+                                      "oder das Kreuz mit dem Steuerkreuz genau ins Fadenkreuz fahren und „Kreuz "
+                                      "steht genau im Fadenkreuz“ drücken.\n\nDetails: {}").format(error)) from error
         self.samples = [(pixel, self.start.copy(), was_clicked)]
 
     def _estimate(self):
@@ -474,7 +481,7 @@ class CentreCalibration:
         """Visit the remaining positions. ``clicked``: the operator's pixel for the position that failed
         (the machine still stands there)."""
         if self.start is None:
-            raise ValueError("Zuerst die Startposition erfassen")
+            raise ValueError(tr("Zuerst die Startposition erfassen"))
         while len(self.samples) < len(PROBES):
             if len(self.samples) == 3 and clicked is None and not self.centred:
                 self._drive_over_cross()
@@ -484,7 +491,7 @@ class CentreCalibration:
                 pixel, was_clicked = self._detect_or_click(clicked, number)
                 clicked = None
             else:
-                self.say(f"Kamera einlernen: Position {number} von {len(PROBES)} …")
+                self.say(tr("Kamera einlernen: Position {} von {} …").format(number, len(PROBES)))
                 approach(self.controller, target, self.feed, None)
                 expected, search = self._expected(target)
                 pixel, was_clicked = self._detect(expected, search, number), False
@@ -528,9 +535,9 @@ class CentreCalibration:
             return
         target = first_spindle - self._estimate()[:, :2] @ away
         if np.linalg.norm(target - first_spindle) > CENTRE_STEP:
-            raise ValueError("Das Kreuz liegt zu weit von der Bildmitte entfernt. Kamera mit den Pfeilen näher "
-                             "über das Kreuz fahren und erneut starten.")
-        self.say("Kamera einlernen: fahre die Kamera genau über das Kreuz …")
+            raise ValueError(tr("Das Kreuz liegt zu weit von der Bildmitte entfernt. Kamera mit den Pfeilen näher "
+                                "über das Kreuz fahren und erneut starten."))
+        self.say(tr("Kamera einlernen: fahre die Kamera genau über das Kreuz …"))
         LOG.info("Einlernen: Kreuz bei %.1f/%.1f px, fahre Kamera von %.3f/%.3f nach %.3f/%.3f",
                  *first_pixel, *first_spindle, *target)
         approach(self.controller, target, self.feed, None)
@@ -560,7 +567,7 @@ class CentreCalibration:
 
     def result(self, tolerance=0.1):
         if self._estimate() is None:
-            raise ValueError("Zu wenige Messpositionen")
+            raise ValueError(tr("Zu wenige Messpositionen"))
         matrix, deviation, controls = self._judge(False)
         model = "gerade"
         if len(self.samples) == len(PROBES):
@@ -588,10 +595,11 @@ class CentreCalibration:
         limit = tolerance if not clicked else max(tolerance, 0.2)
         if max(fit, control) > limit or repeat > limit:
             worst = int(np.argmax(controls)) + 1
-            raise ValueError(f"Kamera einlernen nicht genau genug (Fit {fit:.3f}, Kontrolle {control:.3f}, "
-                             f"Wiederholung {repeat:.3f} mm, erlaubt {limit:.1f} mm; größte Abweichung an Position "
-                             f"{worst}). Sitzt die Kamera fest und liegt das Kreuz unverrückbar? Späne vom Kreuz "
-                             "wischen, beim Klicken genau die Kreuzmitte treffen und erneut starten.")
+            raise ValueError(tr("Kamera einlernen nicht genau genug (Fit {:.3f}, Kontrolle {:.3f}, Wiederholung "
+                                "{:.3f} mm, erlaubt {:.1f} mm; größte Abweichung an Position {}). Sitzt die Kamera "
+                                "fest und liegt das Kreuz unverrückbar? Späne vom Kreuz wischen, beim Klicken "
+                                "genau die Kreuzmitte treffen und erneut starten.").format(
+                                fit, control, repeat, limit, worst))
         w, h = self.camera.config["width"], self.camera.config["height"]
         domain = [[0.15 * w, 0.15 * h], [0.85 * w, 0.15 * h], [0.85 * w, 0.85 * h], [0.15 * w, 0.85 * h]]
         return {"z": float(self.z), "matrix": matrix.tolist(), "domain": domain, "fit_mm": fit,

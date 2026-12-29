@@ -16,6 +16,7 @@ import time
 
 from ..gcode import arc_centre, arc_points, parse_line
 from .base import AXES, Controller, LinkError
+from ..i18n import tr
 
 LOG = logging.getLogger("marlin")
 POSITION = re.compile(r"X:\s*([+-]?\d+(?:\.\d+)?)\s*Y:\s*([+-]?\d+(?:\.\d+)?)\s*Z:\s*([+-]?\d+(?:\.\d+)?)")
@@ -78,15 +79,15 @@ class Marlin(Controller):
                     if again is None or again == self.number + 1:
                         return answer
                     if again != self.number:
-                        self._fail("Übertragung gestört: Zeilennummern passen nicht mehr. Neu verbinden.")
+                        self._fail(tr("Übertragung gestört: Zeilennummern passen nicht mehr. Neu verbinden."))
                     LOG.warning("Zeile %d gestört, wird wiederholt", self.number)
-                self._fail("Übertragung dauernd gestört. USB-Kabel prüfen.")
+                self._fail(tr("Übertragung dauernd gestört. USB-Kabel prüfen."))
             except LinkError:
                 raise
             except Exception as error:
                 LOG.exception("Marlin-Sitzung gesperrt")
                 self.stop()
-                raise LinkError(f"Verbindung unterbrochen: {error}") from error
+                raise LinkError(tr("Verbindung unterbrochen: {}").format(error)) from error
 
     def _answer(self, line, limit, quiet):
         data, again = [], None
@@ -94,10 +95,10 @@ class Marlin(Controller):
         while True:
             reply = self.transport.readline(0.1)
             if self.abort.is_set():
-                raise LinkError("STOPP gedrückt. Neu verbinden und neu nullen.")
+                raise LinkError(tr("STOPP gedrückt. Neu verbinden und neu nullen."))
             if reply is None:
                 if time.monotonic() > deadline:
-                    self._fail("Zeitüberschreitung: Marlin antwortet nicht")
+                    self._fail(tr("Zeitüberschreitung: Marlin antwortet nicht"))
                 continue
             if not reply:
                 continue
@@ -105,7 +106,7 @@ class Marlin(Controller):
                 LOG.info("RX %r", reply)
             deadline = time.monotonic() + limit      # "echo:busy" and any other sign of life
             if reply == "start" or reply.startswith("Marlin "):
-                self._fail("Marlin wurde neu gestartet. Maschinenposition ist verloren. Neu verbinden.")
+                self._fail(tr("Marlin wurde neu gestartet. Maschinenposition ist verloren. Neu verbinden."))
             if reply == "ok" or reply.startswith("ok "):
                 if len(reply) > 3 and POSITION.search(reply):
                     data.append(reply)
@@ -117,10 +118,11 @@ class Marlin(Controller):
             if reply.lower().startswith("error"):
                 if SERIAL_NOISE.search(reply):
                     continue                         # "Resend" follows
-                self._fail(f"Marlin meldet beim Befehl „{line}“: {reply.partition(':')[2].strip() or reply}")
+                self._fail(tr("Marlin meldet beim Befehl „{}“: {}").format(
+                              line, reply.partition(':')[2].strip() or reply))
             if re.search(r"home\b.*\bfirst", reply, re.I):
-                self._fail("Marlin fährt erst nach einer Referenzfahrt (G28). In der Firmware "
-                           "NO_MOTION_BEFORE_HOMING abschalten oder vorher referenzieren.")
+                self._fail(tr("Marlin fährt erst nach einer Referenzfahrt (G28). In der Firmware "
+                              "NO_MOTION_BEFORE_HOMING abschalten oder vorher referenzieren."))
             if not reply.startswith("echo:busy"):
                 data.append(reply)
 
@@ -137,12 +139,13 @@ class Marlin(Controller):
             match = re.search(r"FIRMWARE_NAME:\s*(.*?)(?:\s+(?:SOURCE_CODE_URL|PROTOCOL_VERSION|MACHINE_TYPE)|$)", text)
             name = match.group(1) if match else ""
             if "marlin" not in name.lower():
-                self._fail(f"Marlin erwartet, gemeldet: {name or text or 'nichts'}")
+                self._fail(tr("Marlin erwartet, gemeldet: {}").format(name or text or tr("nichts")))
             number = re.search(r"\d+\.\d+[\w.]*", name)
             self.version = number.group(0) if number else "?"
             self.caps = {m.group(1): m.group(2) == "1" for m in re.finditer(r"Cap:(\w+):(\d)", text)}
             if not self.caps.get("EMERGENCY_PARSER"):
-                self.note = "STOPP wirkt beim Antasten verzögert (Firmware ohne EMERGENCY_PARSER). Not-Aus bereithalten."
+                self.note = tr("STOPP wirkt beim Antasten verzögert (Firmware ohne EMERGENCY_PARSER). Not-Aus "
+                               "bereithalten.")
             for line in ("G21", "G90", "M220 S100"):
                 self.exchange(line)
             self._home_frame()
@@ -174,7 +177,7 @@ class Marlin(Controller):
                     self.transport.wake()
             elif line == "start":
                 self.reset_seen = True
-        self._fail("Marlin antwortet nicht. Anschluss und Baudrate prüfen (üblich: 115200 oder 250000).")
+        self._fail(tr("Marlin antwortet nicht. Anschluss und Baudrate prüfen (üblich: 115200 oder 250000)."))
 
     def _home_frame(self):
         """Machine frame = the frame Marlin shows when connecting."""
@@ -186,7 +189,7 @@ class Marlin(Controller):
             match = POSITION.search(line)
             if match:
                 return tuple(float(value) for value in match.groups())
-        self._fail("Marlin meldet keine Position (M114)")
+        self._fail(tr("Marlin meldet keine Position (M114)"))
 
     def status(self):
         with self.lock:
@@ -235,7 +238,7 @@ class Marlin(Controller):
     # -- moves -----------------------------------------------------------------------------------
     def _require_armed(self):
         if not self.armed:
-            raise LinkError("Schreib- und Fahrfreigabe fehlt")
+            raise LinkError(tr("Schreib- und Fahrfreigabe fehlt"))
 
     def _expect(self, distance, feed):
         seconds = distance / feed * 60.0 * self.time_scale
@@ -260,7 +263,7 @@ class Marlin(Controller):
         work = self._read_work()
         for index, axis in enumerate(AXES):
             if axis in values and abs(work[index] - values[axis]) > 0.01:
-                self._fail(f"Nullpunkt {axis} wurde von Marlin nicht übernommen")
+                self._fail(tr("Nullpunkt {} wurde von Marlin nicht übernommen").format(axis))
         self.wco = tuple(m - w if axis in values else o
                          for axis, m, w, o in zip(AXES, machine, work, self.wco))
 
@@ -269,12 +272,12 @@ class Marlin(Controller):
         answer = self.exchange(f"G38.2 {word('Z', work_z)} {word('F', feed)}",
                                timeout=max(5.0, deadline - time.monotonic()))
         if self.unknown(answer):
-            self._fail("Diese Marlin-Firmware kann nicht antasten (G38_PROBE_TARGET einschalten).")
+            self._fail(tr("Diese Marlin-Firmware kann nicht antasten (G38_PROBE_TARGET einschalten)."))
         if any("failed" in line.lower() for line in answer):
-            self._fail("Antasten ohne Kontakt beendet. Sensor prüfen.")
+            self._fail(tr("Antasten ohne Kontakt beendet. Sensor prüfen."))
         _, machine = self.status()
         if abs(machine[2] - self.wco[2] - work_z) < 0.005 and not self.probe_triggered():
-            self._fail("Antasten ohne Kontakt beendet. Sensor prüfen.")
+            self._fail(tr("Antasten ohne Kontakt beendet. Sensor prüfen."))
         return machine
 
     def halt_now(self):
@@ -287,7 +290,7 @@ class Marlin(Controller):
     # -- programs --------------------------------------------------------------------------------
     def override(self, kind, step):
         if kind != "feed":
-            raise ValueError("Marlin kann nur den Vorschub ändern")
+            raise ValueError(tr("Marlin kann nur den Vorschub ändern"))
         with self.override_lock:
             value = 100 if step == 0 else self.overrides[0] + step
             self.overrides = (max(10, min(200, value)), 100, 100)
@@ -398,7 +401,7 @@ class MarlinStream:
 
     def _check(self):
         if self.client.abort.is_set():
-            raise LinkError("STOPP gedrückt. Sitzung gesperrt, neu verbinden und neu nullen.")
+            raise LinkError(tr("STOPP gedrückt. Sitzung gesperrt, neu verbinden und neu nullen."))
 
     def _drain(self):
         """Wait until everything sent is done, returns the position read back."""
@@ -452,7 +455,8 @@ class MarlinStream:
                 if client.unknown(answer):
                     if step.end is not None:
                         client.stop()
-                        raise LinkError(f"Marlin kennt den Befehl „{step.text}“ nicht. Programm angehalten.")
+                        raise LinkError(tr("Marlin kennt den Befehl „{}“ nicht. Programm angehalten.").format(
+                                           step.text))
                     LOG.warning("Marlin kennt %s nicht, übersprungen", step.text)
             if step.end is not None:
                 client.planned = tuple(w + o for w, o in zip(step.end, client.wco))
@@ -471,13 +475,13 @@ class MarlinStream:
             client.exchange(line)
         self._show("Idle")
         if self.stopping:
-            return "stopped", "Programm abgebrochen. Position und Nullpunkt sind erhalten.", False
+            return "stopped", tr("Programm abgebrochen. Position und Nullpunkt sind erhalten."), False
         sender.done = sender.sent = sender.last
         work = [m - o for m, o in zip(machine, client.wco)]
         off = math.dist(work, sender.goal)
         if off > 0.05:
-            return "failed", (f"Programmende passt nicht: Steuerung steht {off:.2f} mm neben dem letzten "
-                              "Programmpunkt. Neu nullen."), True
+            return "failed", (tr("Programmende passt nicht: Steuerung steht {:.2f} mm neben dem letzten "
+                                 "Programmpunkt. Neu nullen.").format(off)), True
         if not sender.change:
             sender.fraction = 1.0
-        return "done", "Programm fertig", False
+        return "done", tr("Programm fertig"), False

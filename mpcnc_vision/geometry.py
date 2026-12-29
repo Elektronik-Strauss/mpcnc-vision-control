@@ -4,11 +4,13 @@ from dataclasses import dataclass
 import cv2 as cv
 import numpy as np
 
+from .i18n import tr
+
 
 def coordinates(values, columns):
     points = np.asarray(values, dtype=float)
     if points.ndim != 2 or points.shape[1] != columns or not np.isfinite(points).all():
-        raise ValueError(f"Endliche Punktliste mit {columns} Koordinaten pro Zeile erforderlich")
+        raise ValueError(tr("Endliche Punktliste mit {} Koordinaten pro Zeile erforderlich").format(columns))
     return points
 
 
@@ -16,14 +18,14 @@ def project(matrix, points):
     points = coordinates(points, 2)
     homogeneous = np.column_stack((points, np.ones(len(points)))) @ np.asarray(matrix).T
     if np.any(np.abs(homogeneous[:, 2]) < 1e-10):
-        raise ValueError("Projektionspunkt liegt außerhalb der gültigen Ebene")
+        raise ValueError(tr("Projektionspunkt liegt außerhalb der gültigen Ebene"))
     return homogeneous[:, :2] / homogeneous[:, 2:]
 
 
 def convex_domain(points):
     hull = cv.convexHull(np.float32(points))
     if cv.contourArea(hull) < 1e-4:
-        raise ValueError("Kalibrierpunkte müssen eine Fläche abdecken")
+        raise ValueError(tr("Kalibrierpunkte müssen eine Fläche abdecken"))
     return hull[:, 0].tolist()
 
 
@@ -33,9 +35,9 @@ MIN_LENS_VIEWS = 10
 # Lens models from simple to rich. The simple one (no k3) is preferred: with small boards k3
 # overfits and ruins the image corners. Wide-angle lenses need the rational model.
 LENS_MODELS = (cv.CALIB_FIX_K3, 0, cv.CALIB_RATIONAL_MODEL)
-LENS_MODEL_NAMES = ("Standard", "Standard + k3", "Weitwinkel")
-REGIONS = ("oben links", "oben Mitte", "oben rechts", "links Mitte", "Mitte", "rechts Mitte",
-           "unten links", "unten Mitte", "unten rechts")
+LENS_MODEL_NAMES = ("Standard", tr("Standard + k3"), tr("Weitwinkel"))
+REGIONS = (tr("oben links"), tr("oben Mitte"), tr("oben rechts"), tr("links Mitte"), tr("Mitte"), tr("rechts Mitte"),
+           tr("unten links"), tr("unten Mitte"), tr("unten rechts"))
 
 
 class LensCheckError(ValueError):
@@ -77,18 +79,19 @@ def uncovered_regions(patterns, resolution):
 
 def _names(numbers):
     numbers = [number + 1 for number in sorted(numbers)]
-    return ("Bild " if len(numbers) == 1 else "Bilder ") + ", ".join(map(str, numbers))
+    return (tr("Bild ") if len(numbers) == 1 else tr("Bilder ")) + ", ".join(map(str, numbers))
 
 
 def fit_intrinsics(images, columns, rows, square_mm):
     if len(images) < MIN_LENS_VIEWS or min(columns, rows) < 3 or square_mm <= 0:
-        raise ValueError(f"Mindestens {MIN_LENS_VIEWS} Schachbrettbilder und gültige Rasterdaten erforderlich")
+        raise ValueError(tr("Mindestens {} Schachbrettbilder und gültige Rasterdaten erforderlich").format(
+                            MIN_LENS_VIEWS))
     resolution = (images[0].shape[1], images[0].shape[0])
     patterns, missing = {}, []
     for index, image in enumerate(images):
         gray = cv.cvtColor(image, cv.COLOR_BGR2GRAY) if image.ndim == 3 else image
         if gray.shape[::-1] != resolution:
-            raise ValueError("Die Bilder haben unterschiedliche Auflösungen")
+            raise ValueError(tr("Die Bilder haben unterschiedliche Auflösungen"))
         corners = find_chessboard(gray, columns, rows)
         if corners is None:
             missing.append(index)
@@ -96,9 +99,10 @@ def fit_intrinsics(images, columns, rows, square_mm):
             patterns[index] = corners
     if len(patterns) < MIN_LENS_VIEWS:
         raise LensCheckError(
-            f"Schachbrett nur in {len(patterns)} von {len(images)} Bildern erkannt ({_names(missing)} ohne Brett). "
-            f"Prüfen, ob „{columns} × {rows} innere Ecken“ zum gedruckten Brett passt (Ecken zählen, an denen "
-            "sich vier Felder berühren), das ganze Brett im Bild liegt und es scharf ist.", missing)
+            tr("Schachbrett nur in {} von {} Bildern erkannt ({} ohne Brett). Prüfen, ob „{} × {} innere Ecken“ "
+               "zum gedruckten Brett passt (Ecken zählen, an denen sich vier Felder berühren), das ganze Brett im "
+               "Bild liegt und es scharf ist.").format(
+               len(patterns), len(images), _names(missing), columns, rows), missing)
     return fit_lens(patterns, resolution, columns, rows, square_mm)
 
 
@@ -157,8 +161,8 @@ def fit_lens(patterns, resolution, columns, rows, square_mm):
     gaps = uncovered_regions(patterns.values(), resolution)
     if len(distinct) < MIN_LENS_VIEWS - 2:
         raise LensCheckError(
-            f"Zu viele fast gleiche Bilder ({_names(twins)}). Das Brett für jedes Bild deutlich verschieben "
-            "oder ankippen" + (f", vor allem nach {', '.join(gaps)}" if gaps else "") + ".", twins)
+            tr("Zu viele fast gleiche Bilder ({}). Das Brett für jedes Bild deutlich verschieben oder ankippen").format(
+               _names(twins)) + (tr(", vor allem nach {}").format(', '.join(gaps)) if gaps else "") + ".", twins)
     best = None
     for name, model in zip(LENS_MODEL_NAMES, LENS_MODELS):
         fit = _robust_fit(template, patterns, indices, resolution, model)
@@ -172,32 +176,34 @@ def fit_lens(patterns, resolution, columns, rows, square_mm):
     used, dropped, control_by_view, control = best["used"], best["dropped"], best["by_view"], best["control"]
     per_view = best["per_view"]
     if not np.isfinite(rms + control) or min(matrix[0, 0], matrix[1, 1]) <= 0:
-        raise LensCheckError("Linsenmodell nicht bestimmbar. Neu aufnehmen: Brett ganz im Bild, scharf, "
-                             "in Mitte, Ecken und Rändern und einige Male schräg.", used)
+        raise LensCheckError(tr("Linsenmodell nicht bestimmbar. Neu aufnehmen: Brett ganz im Bild, scharf, in "
+                                "Mitte, Ecken und Rändern und einige Male schräg."), used)
     view_rms = dict(zip(used, per_view))
     if rms > LENS_FIT_LIMIT:
         bad = [i for i in used if view_rms[i] > LENS_FIT_LIMIT] + dropped
         if len(bad) > len(used) // 2:
             raise LensCheckError(
-                f"Linsenprüfung nicht bestanden: Bildfehler {rms:.2f} px (erlaubt {LENS_FIT_LIMIT:.1f} px) "
-                "in fast allen Bildern. Das liegt meist nicht an einzelnen Bildern, sondern an: 1. Papier nicht "
-                "ganz eben (vollflächig auf eine feste, ebene Platte kleben, keine Wellen oder Blasen). "
-                "2. Autofokus der Kamera aktiv (Einstellungen → „Alle Kamerawerte als Text bearbeiten“: autofocus auf 0 setzen). 3. Brett oder Maschine "
-                "beim Übernehmen nicht still. Danach alle Bilder neu aufnehmen.")
+                tr("Linsenprüfung nicht bestanden: Bildfehler {:.2f} px (erlaubt {:.1f} px) in fast allen Bildern. "
+                   "Das liegt meist nicht an einzelnen Bildern, sondern an: 1. Papier nicht ganz eben (vollflächig "
+                   "auf eine feste, ebene Platte kleben, keine Wellen oder Blasen). 2. Autofokus der Kamera aktiv "
+                   "(Einstellungen → „Alle Kamerawerte als Text bearbeiten“: autofocus auf 0 setzen). 3. Brett "
+                   "oder Maschine beim Übernehmen nicht still. Danach alle Bilder neu aufnehmen.").format(
+                   rms, LENS_FIT_LIMIT))
         raise LensCheckError(
-            f"Linsenprüfung nicht bestanden: Bildfehler {rms:.2f} px (erlaubt {LENS_FIT_LIMIT:.1f} px). "
-            f"Auffällig: {_names(bad)}. Typische Ursachen: Brett beim Übernehmen bewegt, Papier an dieser Stelle "
-            "nicht eben oder Autofokus hat nachgestellt. Brett ruhig hinlegen und diese Bilder neu "
-            "aufnehmen.", bad)
+            tr("Linsenprüfung nicht bestanden: Bildfehler {:.2f} px (erlaubt {:.1f} px). Auffällig: {}. Typische "
+               "Ursachen: Brett beim Übernehmen bewegt, Papier an dieser Stelle nicht eben oder Autofokus hat "
+               "nachgestellt. Brett ruhig hinlegen und diese Bilder neu aufnehmen.").format(
+               rms, LENS_FIT_LIMIT, _names(bad)), bad)
     if control > LENS_CONTROL_LIMIT:
         typical = np.median([np.sqrt(np.mean(np.square(e))) for e in control_by_view.values()])
         bad = [i for i, e in control_by_view.items() if np.sqrt(np.mean(np.square(e))) > max(2*typical, 1.0)]
-        where = f" Noch kein Brett {'bei' if len(gaps) == 1 else 'in den Bereichen'}: {', '.join(gaps)}." if gaps else ""
+        where = tr(" Noch kein Brett {}: {}.").format(
+                   tr("bei") if len(gaps) == 1 else tr("in den Bereichen"), ', '.join(gaps)) if gaps else ""
         raise LensCheckError(
-            f"Linsenprüfung nicht bestanden: Gegenprobe {control:.2f} px (erlaubt {LENS_CONTROL_LIMIT:.1f} px). "
-            "Die Bilder decken das Kamerabild nicht gut genug ab." + where +
-            " Weitere Bilder mit dem Brett in den Ecken und an den Rändern aufnehmen und 3–4 Bilder schräg "
-            "angekippt (etwa 20–30°)." + (f" {_names(bad)} passen schlecht zu den übrigen."
+            tr("Linsenprüfung nicht bestanden: Gegenprobe {:.2f} px (erlaubt {:.1f} px). Die Bilder decken das "
+               "Kamerabild nicht gut genug ab.").format(control, LENS_CONTROL_LIMIT) + where +
+            tr(" Weitere Bilder mit dem Brett in den Ecken und an den Rändern aufnehmen und 3–4 Bilder schräg "
+               "angekippt (etwa 20–30°).") + (tr(" {} passen schlecht zu den übrigen.").format(_names(bad))
                                           if bad else ""), bad)
     return {"size": list(resolution), "matrix": matrix.tolist(), "distortion": distortion.ravel().tolist(),
             "rms_px": rms, "control_rms_px": control, "views_used": len(used), "lens_model": best["model"],
@@ -212,47 +218,47 @@ def fit_plane(z, fit, check, offset_check, tolerance, repeat_limit):
     check = coordinates(check, 6)
     offset_check = coordinates(offset_check, 6)
     if len(fit) < 6 or len(check) < 3 or len(offset_check) < 3:
-        raise ValueError("Mindestens 6 Fit-, 3 Kontroll- und 3 Offset-/Wiederholmessungen erforderlich")
+        raise ValueError(tr("Mindestens 6 Fit-, 3 Kontroll- und 3 Offset-/Wiederholmessungen erforderlich"))
     if min(tolerance, repeat_limit) <= 0 or max(tolerance, repeat_limit) > 0.1:
-        raise ValueError("XY-Prüfgrenzen müssen > 0 und ≤ 0,1 mm sein")
+        raise ValueError(tr("XY-Prüfgrenzen müssen > 0 und ≤ 0,1 mm sein"))
     domain = convex_domain(fit[:, :2])
     desired = fit[:, 2:4] - fit[:, 4:6]
     convex_domain(desired)
     matrix, _ = cv.findHomography(fit[:, :2], desired, method=0)
     if matrix is None or not np.isfinite(matrix).all() or abs(np.linalg.det(matrix)) < 1e-10:
-        raise ValueError("Homographie konnte nicht bestimmt werden")
+        raise ValueError(tr("Homographie konnte nicht bestimmt werden"))
     if any(cv.pointPolygonTest(np.float32(domain), tuple(row[:2]), False) < 0
            for row in np.vstack((check, offset_check))):
-        raise ValueError("Kontrollpunkte müssen innerhalb der Kalibrierfläche liegen")
+        raise ValueError(tr("Kontrollpunkte müssen innerhalb der Kalibrierfläche liegen"))
     if any(np.min(np.linalg.norm(fit[:, :2] - row[:2], axis=1)) < 1 for row in check):
-        raise ValueError("Kontrollpunkte müssen andere Bildpositionen als die Fit-Punkte verwenden")
+        raise ValueError(tr("Kontrollpunkte müssen andere Bildpositionen als die Fit-Punkte verwenden"))
     accuracy = lambda rows: float(np.max(np.linalg.norm(
         project(matrix, rows[:, :2]) + rows[:, 4:6] - rows[:, 2:4], axis=1)))
     fit_error, check_error, offset_error = (accuracy(rows) for rows in (fit, check, offset_check))
     if not np.allclose(offset_check[:, 2:4], offset_check[0, 2:4], atol=0.005, rtol=0):
-        raise ValueError("Offsetprüfung benötigt denselben, unabhängig mit der Spindel vermessenen Referenzpunkt")
+        raise ValueError(tr("Offsetprüfung benötigt denselben, unabhängig mit der Spindel vermessenen Referenzpunkt"))
     returns = project(matrix, offset_check[:, :2]) + offset_check[:, 4:6]
     repeat = float(np.max(np.linalg.norm(returns[:, None] - returns[None, :], axis=2)))
     if max(fit_error, check_error, offset_error) > tolerance or repeat > repeat_limit:
-        raise ValueError(f"Kalibrierprüfung fehlgeschlagen (Fit {fit_error:.3f}, Kontrolle {check_error:.3f}, "
-                         f"Offset {offset_error:.3f}, Wiederholung {repeat:.3f} mm)")
+        raise ValueError(tr("Kalibrierprüfung fehlgeschlagen (Fit {:.3f}, Kontrolle {:.3f}, Offset {:.3f}, "
+                            "Wiederholung {:.3f} mm)").format(fit_error, check_error, offset_error, repeat))
     return {"z": float(z), "matrix": matrix.tolist(), "domain": domain, "fit_mm": fit_error,
             "control_mm": check_error, "offset_mm": offset_error, "repeat_mm": repeat}
 
 
 def plane_at(calibration, relative_height, tolerance):
     if not np.isfinite(relative_height) or not 0 < tolerance <= 1:
-        raise ValueError("Ungültige Messhöhe bzw. Abstandstoleranz")
+        raise ValueError(tr("Ungültige Messhöhe bzw. Abstandstoleranz"))
     by_distance = sorted(calibration["planes"], key=lambda plane: abs(plane["z"] - relative_height))
     if not by_distance or abs(by_distance[0]["z"] - relative_height) > tolerance:
-        raise ValueError("Für diesen Kameraabstand liegt keine geprüfte Kalibrierebene vor")
+        raise ValueError(tr("Für diesen Kameraabstand liegt keine geprüfte Kalibrierebene vor"))
     return by_distance[0]
 
 
 def machine_point(plane, pixel, spindle_xy):
     hull = np.float32(plane["domain"])
     if cv.pointPolygonTest(hull, tuple(map(float, pixel)), False) < 0:
-        raise ValueError("Marker liegt außerhalb der kalibrierten Bildfläche")
+        raise ValueError(tr("Marker liegt außerhalb der kalibrierten Bildfläche"))
     return project(plane["matrix"], [pixel])[0] + np.asarray(spindle_xy)
 
 
@@ -288,10 +294,11 @@ class Alignment:
             return ""
         a, b = (value * 100 for value in self.stretch)
         if self.crosses == 3:
-            return (f"Schiefe der Maschine ausgeglichen: {self.skew:+.3f}° gegenüber dem Einlernen, Streckung "
-                    f"{a:+.3f} % / {b:+.3f} % (ohne Ausgleich bis {self.rigid_residual:.2f} mm daneben)")
-        return (f"Verzerrungsausgleich mit Kreuz D: Streckung {a:+.3f} % / {b:+.3f} %, Schiefe {self.skew:+.3f}°, "
-                f"Restfehler {self.residual_c:.3f} mm")
+            return (tr("Schiefe der Maschine ausgeglichen: {:+.3f}° gegenüber dem Einlernen, Streckung {:+.3f} % / "
+                       "{:+.3f} % (ohne Ausgleich bis {:.2f} mm daneben)").format(
+                       self.skew, a, b, self.rigid_residual))
+        return (tr("Verzerrungsausgleich mit Kreuz D: Streckung {:+.3f} % / {:+.3f} %, Schiefe {:+.3f}°, "
+                   "Restfehler {:.3f} mm").format(a, b, self.skew, self.residual_c))
 
 
 LABELS4 = "ABCD"
@@ -304,11 +311,12 @@ MAX_SKEW_3 = 0.8        # degrees, machine skew with three crosses (0.57° seen 
 def _check_set(taught, measured):
     taught, measured = coordinates(taught, 2), coordinates(measured, 2)
     if taught.ndim != 2 or taught.shape[1] != 2 or len(taught) not in (3, 4) or measured.shape != taught.shape:
-        raise ValueError("Drei Referenzen A, B, C (optional D) erforderlich, gleich viele gemessen wie eingelernt")
+        raise ValueError(tr("Drei Referenzen A, B, C (optional D) erforderlich, gleich viele gemessen wie "
+                            "eingelernt"))
     if abs(signed_area(taught)) < 1 or abs(signed_area(measured)) < 1:
-        raise ValueError("Referenzdreieck entartet")
+        raise ValueError(tr("Referenzdreieck entartet"))
     if signed_area(taught) * signed_area(measured) <= 0:
-        raise ValueError("Referenzorientierung gespiegelt oder vertauscht")
+        raise ValueError(tr("Referenzorientierung gespiegelt oder vertauscht"))
     return taught, measured
 
 
@@ -329,13 +337,13 @@ def _rigid_fit(taught, measured):
     return radians, rotation, shift, errors
 
 
-def _residual_error(errors, tolerance, what="nach dem Ausgleich"):
+def _residual_error(errors, tolerance, what=tr("nach dem Ausgleich")):
     worst = float(np.max(errors))
     if worst > tolerance:
         label = LABELS4[int(np.argmax(errors))]
         each = ", ".join(f"{LABELS4[i]} {e:.3f}" for i, e in enumerate(errors))
-        raise ValueError(f"Restfehler {what} außerhalb der Toleranz: Kreuz {label} {worst:.3f} mm "
-                         f"({each}, erlaubt {tolerance:g} mm)")
+        raise ValueError(tr("Restfehler {} außerhalb der Toleranz: Kreuz {} {:.3f} mm ({}, erlaubt {:g} mm)").format(
+                            what, label, worst, each, tolerance))
     return worst
 
 
@@ -343,10 +351,10 @@ def _finish(angle, linear, shift, origin, max_angle, max_shift):
     origin = coordinates([origin], 2)[0]
     new_origin = linear @ origin + shift
     if abs(angle) > max_angle:
-        raise ValueError(f"Platte ist um {angle:+.1f}° verdreht, erlaubt sind {max_angle:g}° (Platten › "
-                         "Erweiterte Angaben). Platte gerader hinlegen oder den Wert erhöhen.")
+        raise ValueError(tr("Platte ist um {:+.1f}° verdreht, erlaubt sind {:g}° (Platten › Erweiterte Angaben). "
+                            "Platte gerader hinlegen oder den Wert erhöhen.").format(angle, max_angle))
     if max_shift is not None and np.linalg.norm(new_origin - origin) > max_shift:
-        raise ValueError("Platte liegt zu weit verdreht oder verschoben (Toleranzen unter „Platten“)")
+        raise ValueError(tr("Platte liegt zu weit verdreht oder verschoben (Toleranzen unter „Platten“)"))
     return origin, new_origin
 
 
@@ -362,7 +370,7 @@ def rigid_alignment(taught, measured, origin, distance_tol, residual_tol, max_an
     _, residuals = _pair_errors(taught, measured)
     max_distance_error = float(max(residuals))
     if max_distance_error > max(distance_tol, 2 * residual_tol):
-        raise ValueError(f"Referenzabstände außerhalb der Toleranz ({max_distance_error:.3f} mm)")
+        raise ValueError(tr("Referenzabstände außerhalb der Toleranz ({:.3f} mm)").format(max_distance_error))
     radians, rotation, shift, errors = _rigid_fit(taught, measured)
     worst = _residual_error(errors, residual_tol)
     angle = (np.degrees(radians) + 180) % 360 - 180
@@ -382,22 +390,22 @@ def affine_alignment(taught, measured, origin, distance_tol, residual_tol, max_a
     """
     taught, measured = _check_set(taught, measured)
     if len(taught) != 4:
-        raise ValueError("Für den Verzerrungsausgleich sind vier Kreuze A, B, C, D nötig")
+        raise ValueError(tr("Für den Verzerrungsausgleich sind vier Kreuze A, B, C, D nötig"))
     pairs, residuals = _pair_errors(taught, measured)
     lengths = [np.linalg.norm(taught[i] - taught[j]) for i, j in pairs]
     allowed = [max(distance_tol, 2 * residual_tol) + max_stretch * length for length in lengths]
     worst_pair = max(range(len(pairs)), key=lambda k: residuals[k] - allowed[k])
     if residuals[worst_pair] > allowed[worst_pair]:
-        raise ValueError(f"Referenzabstände außerhalb der Toleranz ({residuals[worst_pair]:.3f} mm, "
-                         f"{LABELS4[pairs[worst_pair][0]]}–{LABELS4[pairs[worst_pair][1]]})")
+        raise ValueError(tr("Referenzabstände außerhalb der Toleranz ({:.3f} mm, {}–{})").format(
+                            residuals[worst_pair], LABELS4[pairs[worst_pair][0]], LABELS4[pairs[worst_pair][1]]))
     _, _, _, rigid_errors = _rigid_fit(taught, measured)
     design = np.column_stack((taught, np.ones(len(taught))))
     solution, *_ = np.linalg.lstsq(design, measured, rcond=None)
     linear, shift = solution[:2].T, solution[2]
     if np.linalg.det(linear) <= 0:
-        raise ValueError("Referenzorientierung gespiegelt oder vertauscht")
+        raise ValueError(tr("Referenzorientierung gespiegelt oder vertauscht"))
     errors = np.linalg.norm(design @ solution - measured, axis=1)
-    worst = _residual_error(errors, residual_tol / 2, "nach dem Verzerrungsausgleich (Gegenprobe mit D)")
+    worst = _residual_error(errors, residual_tol / 2, tr("nach dem Verzerrungsausgleich (Gegenprobe mit D)"))
     # Stretch along the plate's own X and Y (length of the mapped unit axes), skew = angle between them.
     u, _, vt = np.linalg.svd(linear)
     rotation = u @ vt
@@ -405,11 +413,12 @@ def affine_alignment(taught, measured, origin, distance_tol, residual_tol, max_a
     stretch = (float(np.linalg.norm(ex) - 1), float(np.linalg.norm(ey) - 1))
     skew = float(np.degrees(np.arccos(np.clip(ex @ ey / np.linalg.norm(ex) / np.linalg.norm(ey), -1, 1))) - 90)
     if max(abs(v) for v in stretch) > max_stretch:
-        raise ValueError(f"Platte wirkt um {max(stretch, key=abs) * 100:+.2f} % gestreckt, erlaubt sind "
-                         f"{max_stretch * 100:g} %. Richtige Platte und richtiges Kreuz D? Kreuze neu einlernen.")
+        raise ValueError(tr("Platte wirkt um {:+.2f} % gestreckt, erlaubt sind {:g} %. Richtige Platte und "
+                            "richtiges Kreuz D? Kreuze neu einlernen.").format(
+                            max(stretch, key=abs) * 100, max_stretch * 100))
     if abs(skew) > max_skew:
-        raise ValueError(f"Platte wirkt um {skew:+.2f}° schief, erlaubt sind {max_skew:g}°. Richtiges Kreuz D? "
-                         "Kreuze neu einlernen oder Maschine auf Rechtwinkligkeit prüfen.")
+        raise ValueError(tr("Platte wirkt um {:+.2f}° schief, erlaubt sind {:g}°. Richtiges Kreuz D? Kreuze neu "
+                            "einlernen oder Maschine auf Rechtwinkligkeit prüfen.").format(skew, max_skew))
     angle = float((np.degrees(np.arctan2(rotation[1, 0], rotation[0, 0])) + 180) % 360 - 180)
     origin, new_origin = _finish(angle, linear, shift, origin, max_angle, max_shift)
     return Alignment(angle, tuple(new_origin-origin), tuple(new_origin), worst, float(max(residuals)),
@@ -437,7 +446,7 @@ def skew_alignment(taught, measured, origin, max_angle, max_shift, max_stretch=M
     """
     taught, measured = _check_set(taught, measured)
     if len(taught) != 3:
-        raise ValueError("Ausgleich der Schiefe braucht genau A, B und C")
+        raise ValueError(tr("Ausgleich der Schiefe braucht genau A, B und C"))
     pairs, residuals = _pair_errors(taught, measured)
     _, _, _, rigid_errors = _rigid_fit(taught, measured)
     solution = np.linalg.solve(np.column_stack((taught, np.ones(3))), measured)
@@ -445,12 +454,14 @@ def skew_alignment(taught, measured, origin, max_angle, max_shift, max_stretch=M
     stretch, skew, angle = _axes_change(linear)
     if max(abs(v) for v in stretch) > max_stretch:
         axis = "A–C (X)" if abs(stretch[0]) >= abs(stretch[1]) else "A–B (Y)"
-        raise ValueError(f"Referenzabstände außerhalb der Toleranz: {axis} ist {max(stretch, key=abs) * 100:+.2f} % "
-                         f"länger oder kürzer als beim Einlernen, erlaubt sind {max_stretch * 100:g} %. Das ist keine "
-                         "Schiefe, sondern falsches Kreuz, falsche Platte oder Schrittverlust")
+        raise ValueError(tr("Referenzabstände außerhalb der Toleranz: {} ist {:+.2f} % länger oder kürzer als beim "
+                            "Einlernen, erlaubt sind {:g} %. Das ist keine Schiefe, sondern falsches Kreuz, "
+                            "falsche Platte oder Schrittverlust").format(
+                            axis, max(stretch, key=abs) * 100, max_stretch * 100))
     if abs(skew) > max_skew:
-        raise ValueError(f"Referenzabstände außerhalb der Toleranz: X und Y stehen {skew:+.2f}° anders zueinander als "
-                         f"beim Einlernen, ausgeglichen werden höchstens {max_skew:g}°. Maschine neu rechtwinklig stellen")
+        raise ValueError(tr("Referenzabstände außerhalb der Toleranz: X und Y stehen {:+.2f}° anders zueinander "
+                            "als beim Einlernen, ausgeglichen werden höchstens {:g}°. Maschine neu rechtwinklig "
+                            "stellen").format(skew, max_skew))
     origin, new_origin = _finish(angle, linear, shift, origin, max_angle, max_shift)
     return Alignment(angle, tuple(new_origin-origin), tuple(new_origin), 0.0, float(max(residuals)),
                      linear=tuple(map(tuple, linear.tolist())), stretch=stretch, skew=skew,
@@ -476,10 +487,10 @@ def sheet_transform(sheet_refs, taught, distance_tol=0.5):
     errors = [abs(np.linalg.norm(sheet_refs[i]-sheet_refs[j]) - np.linalg.norm(taught[i]-taught[j]))
               for i, j in ((0, 1), (0, 2), (1, 2))]
     if max(errors) > distance_tol:
-        raise ValueError(f"Markerabstände weichen {max(errors):.2f} mm vom Etikett ab. Wurde mit 100 % gedruckt? "
-                         "Kontrollmaß nachmessen.")
+        raise ValueError(tr("Markerabstände weichen {:.2f} mm vom Etikett ab. Wurde mit 100 % gedruckt? "
+                            "Kontrollmaß nachmessen.").format(max(errors)))
     if signed_area(sheet_refs) * signed_area(taught) <= 0:
-        raise ValueError("Etikett erscheint gespiegelt. Marker-Reihenfolge prüfen.")
+        raise ValueError(tr("Etikett erscheint gespiegelt. Marker-Reihenfolge prüfen."))
     ref, seen = sheet_refs[1] - sheet_refs[0], taught[1] - taught[0]
     radians = float(np.arctan2(seen[1], seen[0]) - np.arctan2(ref[1], ref[0]))
     rotation = np.array([[np.cos(radians), -np.sin(radians)], [np.sin(radians), np.cos(radians)]])

@@ -10,6 +10,7 @@ import re
 import time
 
 from .base import AXES, Controller, LinkError, argument
+from ..i18n import tr
 
 LOG = logging.getLogger("grbl")
 STATUS = re.compile(r"^<([A-Za-z]+)(?::\d+)?\|(.*)>$")
@@ -36,10 +37,10 @@ def pins(line):
 
 def vector(text):
     if not VECTOR.fullmatch(text):
-        raise LinkError(f"Koordinaten erwartet, erhalten: {text!r}")
+        raise LinkError(tr("Koordinaten erwartet, erhalten: {!r}").format(text))
     values = tuple(float(value) for value in text.split(",")[:3])
     if not all(math.isfinite(value) for value in values):
-        raise LinkError("Ungültige Koordinaten")
+        raise LinkError(tr("Ungültige Koordinaten"))
     return values
 
 
@@ -47,7 +48,7 @@ def parse_status(line, offset=None):
     """(state, machine position, WCO or None). Reports with WPos ($10=0) need the known ``offset``."""
     match = STATUS.fullmatch(line.strip())
     if not match:
-        raise LinkError(f"Statusmeldung erwartet, erhalten: {line!r}")
+        raise LinkError(tr("Statusmeldung erwartet, erhalten: {!r}").format(line))
     fields = dict(part.split(":", 1) for part in match.group(2).split("|") if ":" in part)
     wco = vector(fields["WCO"]) if "WCO" in fields else None
     if "MPos" in fields:
@@ -55,7 +56,7 @@ def parse_status(line, offset=None):
     elif "WPos" in fields and (wco or offset):
         machine = tuple(w + o for w, o in zip(vector(fields["WPos"]), wco or offset))
     else:
-        raise LinkError("Statusmeldung ohne Position. Einstellung $10=1 prüfen.")
+        raise LinkError(tr("Statusmeldung ohne Position. Einstellung $10=1 prüfen."))
     return match.group(1), machine, wco
 
 
@@ -63,7 +64,7 @@ def parse_report(line, offset=None):
     """All fields the sender page shows from one status report. work is None until WCO is known."""
     match = STATUS.fullmatch(line.strip())
     if not match:
-        raise LinkError(f"Statusmeldung erwartet, erhalten: {line!r}")
+        raise LinkError(tr("Statusmeldung erwartet, erhalten: {!r}").format(line))
     fields = dict(part.split(":", 1) for part in match.group(2).split("|") if ":" in part)
     state, machine, wco = parse_status(line, offset)
     sub = re.match(r"^<[A-Za-z]+:(\d+)", line.strip())
@@ -128,15 +129,15 @@ class Grbl(Controller):
     def _read(self, timeout, quiet=False):
         line = self.transport.readline(timeout)
         if line is None:
-            self._fail("Zeitüberschreitung: GRBL antwortet nicht")
+            self._fail(tr("Zeitüberschreitung: GRBL antwortet nicht"))
         if line and not (quiet and line.startswith("<")):
             LOG.info("RX %r", line)
         if line.startswith("ALARM"):
-            self._fail(f"GRBL meldet {line}. Ursache beheben, dann neu verbinden und neu nullen.")
+            self._fail(tr("GRBL meldet {}. Ursache beheben, dann neu verbinden und neu nullen.").format(line))
         if GREETING.match(line):
             self.reset_seen = True
             if self.checked:
-                self._fail("GRBL wurde neu gestartet. Maschinenposition ist verloren. Neu verbinden.")
+                self._fail(tr("GRBL wurde neu gestartet. Maschinenposition ist verloren. Neu verbinden."))
         return line
 
     def _command(self, line, timeout=None):
@@ -152,7 +153,7 @@ class Grbl(Controller):
                     if reply == "ok":
                         return data
                     if reply.startswith("error"):
-                        self._fail(f"GRBL lehnt „{line}“ ab: {reply}")
+                        self._fail(tr("GRBL lehnt „{}“ ab: {}").format(line, reply))
                     if reply and not reply.startswith("<"):
                         data.append(reply)
             except LinkError:
@@ -160,7 +161,7 @@ class Grbl(Controller):
             except Exception as error:
                 LOG.exception("GRBL-Sitzung gesperrt")
                 self.stop()
-                raise LinkError(f"Verbindung unterbrochen: {error}") from error
+                raise LinkError(tr("Verbindung unterbrochen: {}").format(error)) from error
 
     def status(self):
         with self.lock:
@@ -174,15 +175,15 @@ class Grbl(Controller):
                         state, machine, wco = parse_status(line, self.wco)
                         self.pins = pins(line)
                         if wco is not None and math.dist(wco, self.wco) > 0.001:
-                            self._fail(f"Werkstückversatz hat sich außerhalb der App geändert ({wco})")
+                            self._fail(tr("Werkstückversatz hat sich außerhalb der App geändert ({})").format(wco))
                         return state, machine
-                self._fail("Zeitüberschreitung: keine Statusmeldung")
+                self._fail(tr("Zeitüberschreitung: keine Statusmeldung"))
             except LinkError:
                 raise
             except Exception as error:
                 LOG.exception("GRBL-Sitzung gesperrt")
                 self.stop()
-                raise LinkError(f"Verbindung unterbrochen: {error}") from error
+                raise LinkError(tr("Verbindung unterbrochen: {}").format(error)) from error
 
     def poll(self):
         """One status report for the live display, without logging it. None while the link is busy."""
@@ -210,11 +211,11 @@ class Grbl(Controller):
             except Exception as error:
                 LOG.exception("GRBL-Sitzung gesperrt")
                 self.stop()
-                raise LinkError(f"Verbindung unterbrochen: {error}") from error
+                raise LinkError(tr("Verbindung unterbrochen: {}").format(error)) from error
             report = parse_report(line, self.wco)
             self.pins = report["pins"]
             if report["wco"] is not None and math.dist(report["wco"], self.wco) > 0.001:
-                self._fail(f"Werkstückversatz hat sich außerhalb der App geändert ({report['wco']})")
+                self._fail(tr("Werkstückversatz hat sich außerhalb der App geändert ({})").format(report['wco']))
             return self.complete(report)
 
     def complete(self, report):
@@ -239,7 +240,7 @@ class Grbl(Controller):
             elif match and match.group(1) == "TLO":
                 offsets["TLO"] = float(match.group(2).split(",")[0])
         if "G54" not in offsets or "G92" not in offsets:
-            self._fail("GRBL-Koordinatensysteme nicht lesbar ($#)")
+            self._fail(tr("GRBL-Koordinatensysteme nicht lesbar ($#)"))
         wco = [a + b for a, b in zip(offsets["G54"], offsets["G92"])]
         wco[2] += offsets.get("TLO", 0.0)
         self.wco = tuple(wco)
@@ -256,21 +257,23 @@ class Grbl(Controller):
             info = " ".join(self._command("$I"))
             found = firmware_version(info)
             if not found:
-                self._fail(f"Steuerung nicht erkannt. Erwartet wird GRBL 1.1, grblHAL oder FluidNC, gemeldet: {info or 'nichts'}")
+                self._fail(tr("Steuerung nicht erkannt. Erwartet wird GRBL 1.1, grblHAL oder FluidNC, gemeldet: {}").format(
+                              info or tr("nichts")))
             self.firmware, self.version = found
             modal = " ".join(self._command("$G"))
-            for code, meaning in (("G21", "Millimeter"), ("G90", "absolute Koordinaten"), ("G54", "G54")):
+            for code, meaning in (("G21", tr("Millimeter")), ("G90", tr("absolute Koordinaten")), ("G54", "G54")):
                 if not re.search(rf"\b{code}\b", modal):
-                    self._fail(f"GRBL ist nicht auf {meaning} ({code}) gestellt: {modal}")
+                    self._fail(tr("GRBL ist nicht auf {} ({}) gestellt: {}").format(meaning, code, modal))
             offsets = self._offsets()
             if any(abs(value) > 0.0005 for value in offsets["G92"]):
-                self._fail("G92-Verschiebung aktiv. Mit G92.1 aufheben und neu verbinden.")
+                self._fail(tr("G92-Verschiebung aktiv. Mit G92.1 aufheben und neu verbinden."))
             state, _ = self.status()
             if state == "Hold":
-                self._fail("GRBL steht im Vorschub-Halt (Hold), der Rest einer angehaltenen Fahrt ist noch "
-                           "gespeichert. In keinem anderen Programm „Fortsetzen“ drücken. USB kurz abziehen und neu verbinden. Danach neu nullen.")
+                self._fail(tr("GRBL steht im Vorschub-Halt (Hold), der Rest einer angehaltenen Fahrt ist noch "
+                              "gespeichert. In keinem anderen Programm „Fortsetzen“ drücken. USB kurz abziehen und "
+                              "neu verbinden. Danach neu nullen."))
             if state not in ("Idle",):
-                self._fail(f"GRBL ist im Zustand {state}, erwartet Idle")
+                self._fail(tr("GRBL ist im Zustand {}, erwartet Idle").format(state))
             self.settings = self._settings()
             self.checked = True
             # After a restart the machine position is 0/0/0 wherever the head stands, but G54 is still the
@@ -304,7 +307,7 @@ class Grbl(Controller):
             for _ in range(4):
                 report = self.report()
                 if report["state"] != "Idle":
-                    self._fail(f"Maschine nicht im Stillstand ({report['state']})")
+                    self._fail(tr("Maschine nicht im Stillstand ({})").format(report['state']))
                 way = (goal - report["machine"][index]) * direction
                 hit = report["machine"] if (axis in report["pins"]) == pressed else None
                 if hit is None and way < 0.005:
@@ -322,9 +325,9 @@ class Grbl(Controller):
                             if report["state"] == "Idle":
                                 break
                             if report["state"] != "Jog":
-                                self._fail(f"Fahrt unterbrochen ({report['state']})")
+                                self._fail(tr("Fahrt unterbrochen ({})").format(report['state']))
                             if time.monotonic() > deadline:
-                                self._fail("Fahrt nicht rechtzeitig beendet")
+                                self._fail(tr("Fahrt nicht rechtzeitig beendet"))
                     finally:
                         self.moving = False
                     if hit is None:
@@ -333,8 +336,8 @@ class Grbl(Controller):
                 if (axis in self.report()["pins"]) == pressed:
                     return hit
                 LOG.warning("Störimpuls am Endschalter-Eingang %s", axis)
-            raise ValueError(f"Endschalter {axis} liefert Störimpulse. Kabel verdrillen und 100 nF zwischen Signal "
-                             "und GND direkt am Shield.")
+            raise ValueError(tr("Endschalter {} liefert Störimpulse. Kabel verdrillen und 100 nF zwischen Signal "
+                                "und GND direkt am Shield.").format(axis))
 
     def _probe_line(self, line, deadline):
         """Send one G38.2 line and wait for [PRB:...] and ok. STOPP (abort) ends the wait at once."""
@@ -348,24 +351,25 @@ class Grbl(Controller):
                     reply = self.transport.readline(0.2)
                     if reply is None:
                         if self.abort.is_set():
-                            raise LinkError("Antasten abgebrochen (STOPP). Neu verbinden und neu nullen.")
+                            raise LinkError(tr("Antasten abgebrochen (STOPP). Neu verbinden und neu nullen."))
                         if time.monotonic() > deadline:
-                            self._fail("Antasten dauert zu lange. Abgebrochen.")
+                            self._fail(tr("Antasten dauert zu lange. Abgebrochen."))
                         continue
                     if reply:
                         LOG.info("RX %r", reply)
                     if reply.startswith("ALARM:4"):
-                        self._fail("Sensor meldete schon vor dem Antasten Kontakt (GRBL ALARM:4). Fräser frei? "
-                                   "Öffner/Schließer-Einstellung $6 prüfen. Danach neu verbinden.")
+                        self._fail(tr("Sensor meldete schon vor dem Antasten Kontakt (GRBL ALARM:4). Fräser frei? "
+                                      "Öffner/Schließer-Einstellung $6 prüfen. Danach neu verbinden."))
                     if reply.startswith("ALARM:5"):
-                        self._fail("Sensor nicht erreicht (GRBL ALARM:5). Fräser stand nicht über dem Sensor "
-                                   "oder zu hoch. Fräser prüfen, neu verbinden.")
+                        self._fail(tr("Sensor nicht erreicht (GRBL ALARM:5). Fräser stand nicht über dem Sensor "
+                                      "oder zu hoch. Fräser prüfen, neu verbinden."))
                     if reply.startswith("ALARM"):
-                        self._fail(f"GRBL meldet {reply} beim Antasten. Ursache beheben, dann neu verbinden.")
+                        self._fail(tr("GRBL meldet {} beim Antasten. Ursache beheben, dann neu verbinden.").format(
+                                      reply))
                     if GREETING.match(reply):
-                        self._fail("GRBL wurde beim Antasten neu gestartet. Neu verbinden.")
+                        self._fail(tr("GRBL wurde beim Antasten neu gestartet. Neu verbinden."))
                     if reply.startswith("error"):
-                        self._fail(f"GRBL lehnt „{line}“ ab: {reply}")
+                        self._fail(tr("GRBL lehnt „{}“ ab: {}").format(line, reply))
                     match = PROBE.fullmatch(reply)
                     if match:
                         result = (vector(match.group(1)), match.group(2) == "1")
@@ -376,7 +380,7 @@ class Grbl(Controller):
             except Exception as error:
                 LOG.exception("GRBL-Sitzung gesperrt")
                 self.stop()
-                raise LinkError(f"Verbindung unterbrochen: {error}") from error
+                raise LinkError(tr("Verbindung unterbrochen: {}").format(error)) from error
             if result is None:
                 # Some builds send [PRB] only on request.
                 for data in self._command("$#"):
@@ -384,5 +388,5 @@ class Grbl(Controller):
                     if match:
                         result = (vector(match.group(1)), match.group(2) == "1")
             if result is None or not result[1]:
-                self._fail("Antasten ohne Kontakt beendet. Sensor prüfen.")
+                self._fail(tr("Antasten ohne Kontakt beendet. Sensor prüfen."))
             return result[0]

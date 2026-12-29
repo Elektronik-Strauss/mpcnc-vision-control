@@ -4,6 +4,8 @@ import socket
 import threading
 import time
 
+from ..i18n import tr
+
 NETWORK = re.compile(r"^(?:(?:tcp|telnet)://)?([\w.-]+|\[[0-9a-fA-F:]+\]):(\d{1,5})/?$")
 SCHEME = re.compile(r"^(?:tcp|telnet)://([\w.-]+)/?$")
 
@@ -98,7 +100,7 @@ class SocketTransport(LineTransport):
         except (TimeoutError, socket.timeout):
             return b""
         if not data:
-            raise OSError("Netzwerkverbindung wurde getrennt")
+            raise OSError(tr("Netzwerkverbindung wurde getrennt"))
         return self._without_options(data)
 
     def _without_options(self, data):

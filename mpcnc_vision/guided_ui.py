@@ -11,6 +11,7 @@ from .camera import write_image
 from .geometry import (LensCheckError, find_chessboard, fit_intrinsics, similar_view, uncovered_regions,
                        view_signature)
 from .guided import MIN_CENTERS, MIN_CHECK, MIN_FIT, coverage, guided_plane
+from .i18n import tr
 from .printout import SETUP_MARKER
 from .vision import marker_tile
 from .widgets import JogPanel, button, note
@@ -59,7 +60,7 @@ def chessboard_png(path, per_row, per_column, square_mm):
     qimage.setDotsPerMeterX(dots_per_meter)
     qimage.setDotsPerMeterY(dots_per_meter)
     if not qimage.save(str(path), "PNG"):
-        raise ValueError(f"PNG konnte nicht gespeichert werden: {path}")
+        raise ValueError(tr("PNG konnte nicht gespeichert werden: {}").format(path))
 
 
 class IntrinsicsDialog(QDialog):
@@ -69,12 +70,13 @@ class IntrinsicsDialog(QDialog):
         super().__init__(window)
         self.window = window
         self.images, self.corners, self.signatures = [], [], []
-        self.setWindowTitle("Linse kalibrieren")
+        self.setWindowTitle(tr("Linse kalibrieren"))
         self.setMinimumWidth(560)
         layout = QVBoxLayout(self)
         layout.addWidget(note(
-            f"Schachbrett auf eine ebene Platte kleben und mindestens {MIN_CHESSBOARDS} Bilder aufnehmen: Mitte, Ecken, "
-            "Ränder, einige davon schräg. Vor jedem Bild muss alles stillstehen. Fokus nicht verstellen."))
+            tr("Schachbrett auf eine ebene Platte kleben und mindestens {} Bilder aufnehmen: Mitte, Ecken, Ränder, "
+               "einige davon schräg. Vor jedem Bild muss alles stillstehen. Fokus nicht verstellen.").format(
+               MIN_CHESSBOARDS)))
         form = QFormLayout()
         layout.addLayout(form)
         self.per_row = QSpinBox()
@@ -89,33 +91,33 @@ class IntrinsicsDialog(QDialog):
         self.square.setValue(6)
         self.per_row.valueChanged.connect(self.pattern_changed)
         self.per_column.valueChanged.connect(self.pattern_changed)
-        form.addRow("Innere Ecken pro Reihe", self.per_row)
-        form.addRow("Innere Ecken pro Spalte", self.per_column)
-        form.addRow("Quadratseite in mm, nachgemessen", self.square)
+        form.addRow(tr("Innere Ecken pro Reihe"), self.per_row)
+        form.addRow(tr("Innere Ecken pro Spalte"), self.per_column)
+        form.addRow(tr("Quadratseite in mm, nachgemessen"), self.square)
         line = QHBoxLayout()
         layout.addLayout(line)
-        line.addWidget(button("Schachbrett als Bild speichern", lambda: window.guard(self.export)))
-        line.addWidget(button("Bild übernehmen", lambda: window.guard(self.capture)))
-        line.addWidget(button("Letztes Bild verwerfen", lambda: window.guard(self.drop)))
+        line.addWidget(button(tr("Schachbrett als Bild speichern"), lambda: window.guard(self.export)))
+        line.addWidget(button(tr("Bild übernehmen"), lambda: window.guard(self.capture)))
+        line.addWidget(button(tr("Letztes Bild verwerfen"), lambda: window.guard(self.drop)))
         self.state = note("")
         layout.addWidget(self.state)
         layout.addWidget(JogPanel(window))
-        layout.addWidget(button("Berechnen und speichern", lambda: window.guard(self.calculate)))
+        layout.addWidget(button(tr("Berechnen und speichern"), lambda: window.guard(self.calculate)))
         self.update_state()
 
     def pattern(self):
         return self.per_row.value(), self.per_column.value()
 
     def export(self):
-        path, _ = QFileDialog.getSaveFileName(self, "Schachbrett speichern", "Schachbrett.png", "PNG (*.png)")
+        path, _ = QFileDialog.getSaveFileName(self, tr("Schachbrett speichern"), tr("Schachbrett.png"), "PNG (*.png)")
         if path:
             chessboard_png(path, *self.pattern(), self.square.value())
-            self.window.status("Schachbrett gespeichert. Mit 100 % drucken und ein Quadrat nachmessen.")
+            self.window.status(tr("Schachbrett gespeichert. Mit 100 % drucken und ein Quadrat nachmessen."))
 
     def capture(self):
         camera = self.window.camera
         if camera is None or camera.latest() is None:
-            raise ValueError("Kein aktuelles Kamerabild")
+            raise ValueError(tr("Kein aktuelles Kamerabild"))
         pattern = self.pattern()
 
         def find():
@@ -131,16 +133,18 @@ class IntrinsicsDialog(QDialog):
         def checked(result):
             image, corners, motion = result
             if image is None:
-                raise ValueError(f"Schachbrett nicht erkannt. Es muss mit etwas Rand ganz im Bild liegen und "
-                                 f"{pattern[0]} × {pattern[1]} innere Ecken haben.")
+                raise ValueError(tr("Schachbrett nicht erkannt. Es muss mit etwas Rand ganz im Bild liegen und {} "
+                                    "× {} innere Ecken haben.").format(pattern[0], pattern[1]))
             if motion > STILL_PX:
-                moved = f"um {motion:.1f} px " if np.isfinite(motion) else "stark "
-                raise ValueError(f"Bild nicht übernommen: Das Brett hat sich {moved}bewegt. Ablegen und noch einmal.")
+                moved = tr("um {:.1f} px ").format(motion) if np.isfinite(motion) else tr("stark ")
+                raise ValueError(tr("Bild nicht übernommen: Das Brett hat sich {}bewegt. Ablegen und noch einmal.").format(
+                                    moved))
             resolution = image.shape[1::-1]
             signature = view_signature(corners, pattern[0])
             twin = similar_view(signature, self.signatures, resolution)
             if twin is not None:
-                raise ValueError(f"Bild nicht übernommen: fast gleiche Lage wie Bild {twin + 1}." + self.gaps_hint())
+                raise ValueError(tr("Bild nicht übernommen: fast gleiche Lage wie Bild {}.").format(
+                                    twin + 1) + self.gaps_hint())
             self.images.append(image)
             self.corners.append(corners)
             self.signatures.append(signature)
@@ -164,7 +168,7 @@ class IntrinsicsDialog(QDialog):
     def pattern_changed(self):
         if self.images:
             self.images, self.corners, self.signatures = [], [], []
-            self.window.status("Eckenanzahl geändert · bisherige Bilder verworfen.")
+            self.window.status(tr("Eckenanzahl geändert · bisherige Bilder verworfen."))
         self.update_state()
 
     def gaps(self):
@@ -174,20 +178,21 @@ class IntrinsicsDialog(QDialog):
 
     def gaps_hint(self):
         gaps = self.gaps()
-        return f" Noch kein Brett: {', '.join(gaps)}." if gaps else ""
+        return tr(" Noch kein Brett: {}.").format(', '.join(gaps)) if gaps else ""
 
     def update_state(self):
-        text = f"{len(self.images)} von mindestens {MIN_CHESSBOARDS} Bildern übernommen."
+        text = tr("{} von mindestens {} Bildern übernommen.").format(len(self.images), MIN_CHESSBOARDS)
         gaps = self.gaps()
         if gaps:
-            text += f"\nNoch kein Brett in diesen Bildbereichen: {', '.join(gaps)}."
+            text += tr("\nNoch kein Brett in diesen Bildbereichen: {}.").format(', '.join(gaps))
         elif self.images:
-            text += "\nAlle neun Bildbereiche abgedeckt."
+            text += tr("\nAlle neun Bildbereiche abgedeckt.")
         self.state.setText(text)
 
     def calculate(self):
         if len(self.images) < MIN_CHESSBOARDS:
-            raise ValueError(f"Mindestens {MIN_CHESSBOARDS} Bilder aufnehmen (jetzt {len(self.images)})."
+            raise ValueError(tr("Mindestens {} Bilder aufnehmen (jetzt {}).").format(
+                                MIN_CHESSBOARDS, len(self.images))
                              + self.gaps_hint())
         images, (per_row, per_column), size = list(self.images), self.pattern(), self.square.value()
         folder = self.window.directory / VIEW_FOLDER
@@ -208,19 +213,20 @@ class IntrinsicsDialog(QDialog):
                 if result.bad and len(result.bad) <= len(self.images) // 2:
                     self.remove(result.bad)
                     missing = max(0, MIN_CHESSBOARDS - len(self.images))
-                    message += (f"\n\nDie genannten Bilder sind entfernt. Jetzt {len(self.images)} Bilder" +
-                                (f", noch mindestens {missing} aufnehmen" if missing else "") +
-                                ", dann erneut „Berechnen und speichern“.")
+                    message += (tr("\n\nDie genannten Bilder sind entfernt. Jetzt {} Bilder").format(
+                                   len(self.images)) +
+                                (tr(", noch mindestens {} aufnehmen").format(missing) if missing else "") +
+                                tr(", dann erneut „Berechnen und speichern“."))
                 raise ValueError(message)
             self.window.save_calibration({"intrinsics": result, "planes": [],
                                           "camera": self.window.camera_identity()})
             dropped = result.get("views_dropped") or []
-            note_dropped = (f"\nNicht verwendet (passten nicht): Bild {', '.join(map(str, dropped))}."
+            note_dropped = (tr("\nNicht verwendet (passten nicht): Bild {}.").format(', '.join(map(str, dropped)))
                             if dropped else "")
-            QMessageBox.information(self, "Linse kalibriert",
-                                    f"Gespeichert. Genauigkeit {result['control_rms_px']:.2f} px aus "
-                                    f"{result['views_used']} Bildern.{note_dropped}\n"
-                                    "Jetzt „Kamera zur Spindel“ wiederholen.")
+            QMessageBox.information(self, tr("Linse kalibriert"),
+                                    tr("Gespeichert. Genauigkeit {:.2f} px aus {} Bildern.{}\nJetzt „Kamera zur "
+                                       "Spindel“ wiederholen.").format(
+                                       result['control_rms_px'], result['views_used'], note_dropped))
             self.accept()
 
         self.window.submit(work, saved)
@@ -235,46 +241,46 @@ class GuidedPlaneDialog(QDialog):
         state = getattr(window, "guided_state", None) or {"fit": [], "check": [], "centers": []}
         window.guided_state = state
         self.data = state
-        self.setWindowTitle("Kamera zur Spindel mit Einrichtmarker")
+        self.setWindowTitle(tr("Kamera zur Spindel mit Einrichtmarker"))
         self.setMinimumWidth(620)
         layout = QVBoxLayout(self)
         layout.addWidget(note(
-            "Einrichtmarker fest auf den Tisch kleben, Kamera auf Arbeitshöhe stellen. Z danach nur für C ändern.\n\n"
-            f"A. Marker nacheinander in alle neun Bildbereiche bringen, mindestens {MIN_FIT} Punkte.\n"
-            f"B. {MIN_CHECK} weitere Stellen innerhalb dieser Fläche.\n"
-            f"C. Fräserspitze genau auf die Kreuzmitte, {MIN_CENTERS}× aus verschiedenen Richtungen."))
+            tr("Einrichtmarker fest auf den Tisch kleben, Kamera auf Arbeitshöhe stellen. Z danach nur für C "
+               "ändern.\n\nA. Marker nacheinander in alle neun Bildbereiche bringen, mindestens {} Punkte.\nB. {} "
+               "weitere Stellen innerhalb dieser Fläche.\nC. Fräserspitze genau auf die Kreuzmitte, {}× aus "
+               "verschiedenen Richtungen.").format(MIN_FIT, MIN_CHECK, MIN_CENTERS)))
         form = QFormLayout()
         layout.addLayout(form)
         self.marker = QSpinBox()
         self.marker.setRange(0, 999)
         self.marker.setValue(state.get("marker", SETUP_MARKER))
-        self.precision = QCheckBox("Marker mit Kreuz")
+        self.precision = QCheckBox(tr("Marker mit Kreuz"))
         self.precision.setChecked(state.get("precision", True))
         self.tolerance = QDoubleSpinBox()
         self.tolerance.setRange(.02, .1)
         self.tolerance.setDecimals(3)
         self.tolerance.setValue(.1)
-        form.addRow("Marker-Nummer", self.marker)
+        form.addRow(tr("Marker-Nummer"), self.marker)
         form.addRow("", self.precision)
-        form.addRow("Max. Kontrollfehler in mm", self.tolerance)
+        form.addRow(tr("Max. Kontrollfehler in mm"), self.tolerance)
         line = QHBoxLayout()
         layout.addLayout(line)
-        line.addWidget(button("Marker als PNG", lambda: window.guard(self.export_marker)))
-        line.addWidget(button("Alles neu beginnen", lambda: window.guard(self.reset)))
+        line.addWidget(button(tr("Marker als PNG"), lambda: window.guard(self.export_marker)))
+        line.addWidget(button(tr("Alles neu beginnen"), lambda: window.guard(self.reset)))
         steps = QHBoxLayout()
         layout.addLayout(steps)
-        steps.addWidget(button("A. Messpunkt erfassen", lambda: window.guard(lambda: self.capture("fit"))))
-        steps.addWidget(button("B. Kontrollpunkt erfassen", lambda: window.guard(lambda: self.capture("check"))))
-        steps.addWidget(button("C. Spitze steht über Kreuzmitte", lambda: window.guard(self.centre)))
+        steps.addWidget(button(tr("A. Messpunkt erfassen"), lambda: window.guard(lambda: self.capture("fit"))))
+        steps.addWidget(button(tr("B. Kontrollpunkt erfassen"), lambda: window.guard(lambda: self.capture("check"))))
+        steps.addWidget(button(tr("C. Spitze steht über Kreuzmitte"), lambda: window.guard(self.centre)))
         self.state = note("")
         layout.addWidget(self.state)
         undo = QHBoxLayout()
         layout.addLayout(undo)
         for key, label in (("fit", "A"), ("check", "B"), ("centers", "C")):
-            undo.addWidget(button(f"Letzten {label}-Punkt löschen",
+            undo.addWidget(button(tr("Letzten {}-Punkt löschen").format(label),
                                   lambda _=False, k=key: window.guard(lambda: self.drop(k))))
         layout.addWidget(JogPanel(window))
-        layout.addWidget(button("Berechnen und speichern", lambda: window.guard(self.calculate)))
+        layout.addWidget(button(tr("Berechnen und speichern"), lambda: window.guard(self.calculate)))
         self.update_state()
 
     def remember(self):
@@ -282,18 +288,18 @@ class GuidedPlaneDialog(QDialog):
         self.data["precision"] = self.precision.isChecked()
 
     def export_marker(self):
-        path, _ = QFileDialog.getSaveFileName(self, "Kalibriermarker speichern",
-                                              f"Kalibriermarker-{self.marker.value():03d}.png", "PNG (*.png)")
+        path, _ = QFileDialog.getSaveFileName(self, tr("Kalibriermarker speichern"),
+                                              tr("Kalibriermarker-{:03d}.png").format(self.marker.value()), "PNG (*.png)")
         if path:
             image = marker_tile(self.marker.value(), self.precision.isChecked())
             ok, data = cv.imencode(".png", image)
             if not ok:
-                raise ValueError("PNG konnte nicht erzeugt werden")
+                raise ValueError(tr("PNG konnte nicht erzeugt werden"))
             data.tofile(path)
-            self.window.status("Marker gespeichert. 30 bis 40 mm breit drucken.")
+            self.window.status(tr("Marker gespeichert. 30 bis 40 mm breit drucken."))
 
     def reset(self):
-        if self.window.ask("Neu beginnen", "Alle erfassten Punkte dieser Kalibrierung verwerfen?"):
+        if self.window.ask(tr("Neu beginnen"), tr("Alle erfassten Punkte dieser Kalibrierung verwerfen?")):
             for key in ("fit", "check", "centers"):
                 self.data[key].clear()
             self.update_state()
@@ -308,7 +314,7 @@ class GuidedPlaneDialog(QDialog):
         client = self.window.link_required()
         intrinsics = self.window.calibration.get("intrinsics")
         if not intrinsics:
-            raise ValueError("Zuerst die Linse kalibrieren")
+            raise ValueError(tr("Zuerst die Linse kalibrieren"))
         camera = self.window.camera
         marker, precision = self.marker.value(), self.precision.isChecked()
 
@@ -323,15 +329,16 @@ class GuidedPlaneDialog(QDialog):
             hit = hits.get((precision, marker))
             if hit is None:
                 seen = sorted(key for _, key in hits)
-                raise ValueError(f"Marker {marker} nicht sicher erkannt"
-                                 + (f" (sichtbar: {', '.join(map(str, seen))})" if seen else "")
-                                 + ". Bild scharf? Marker ganz im Bild und nicht am Rand?")
+                raise ValueError(tr("Marker {} nicht sicher erkannt").format(marker)
+                                 + (tr(" (sichtbar: {})").format(', '.join(map(str, seen))) if seen else "")
+                                 + tr(". Bild scharf? Marker ganz im Bild und nicht am Rand?"))
             u, v = hit.center
             if any(np.hypot(u - row[0], v - row[1]) < 15 for row in self.data["fit"] + self.data["check"]):
-                raise ValueError("Diese Bildstelle ist schon erfasst. Maschine weiter verfahren.")
+                raise ValueError(tr("Diese Bildstelle ist schon erfasst. Maschine weiter verfahren."))
             self.data[key].append((u, v, x, y, z))
             self.update_state()
-            self.window.status(f"Punkt erfasst · u={u:.1f} v={v:.1f} px · Maschine {x:.3f} / {y:.3f} / {z:.3f}")
+            self.window.status(tr("Punkt erfasst · u={:.1f} v={:.1f} px · Maschine {:.3f} / {:.3f} / {:.3f}").format(
+                                  u, v, x, y, z))
 
         self.window.submit(acquire, accepted)
 
@@ -341,7 +348,7 @@ class GuidedPlaneDialog(QDialog):
         def accepted(xyz):
             self.data["centers"].append(tuple(xyz))
             self.update_state()
-            self.window.status(f"Zentrierung erfasst · {xyz[0]:.3f} / {xyz[1]:.3f}")
+            self.window.status(tr("Zentrierung erfasst · {:.3f} / {:.3f}").format(xyz[0], xyz[1]))
 
         self.window.submit(client.stable_position, accepted)
 
@@ -354,11 +361,13 @@ class GuidedPlaneDialog(QDialog):
         centers = np.asarray([c[:2] for c in self.data["centers"]]) if self.data["centers"] else None
         spread = ""
         if centers is not None and len(centers) > 1:
-            spread = f" · Streuung {np.max(np.linalg.norm(centers[:, None] - centers[None], axis=2)):.3f} mm"
+            spread = tr(" · Streuung {:.3f} mm").format(
+                        np.max(np.linalg.norm(centers[:, None] - centers[None], axis=2)))
         self.state.setText(
-            f"A. Messpunkte: {len(self.data['fit'])}/{MIN_FIT} · Bildbereiche abgedeckt: {cells}/9\n"
-            f"B. Kontrollpunkte: {len(self.data['check'])}/{MIN_CHECK}\n"
-            f"C. Zentrierungen: {len(self.data['centers'])}/{MIN_CENTERS}{spread}")
+            tr("A. Messpunkte: {}/{} · Bildbereiche abgedeckt: {}/9\nB. Kontrollpunkte: {}/{}\nC. Zentrierungen: "
+               "{}/{}{}").format(
+               len(self.data['fit']), MIN_FIT, cells, len(self.data['check']), MIN_CHECK, len(self.data['centers']),
+               MIN_CENTERS, spread))
 
     def calculate(self):
         fit, check, centers = (list(self.data[key]) for key in ("fit", "check", "centers"))
@@ -371,8 +380,9 @@ class GuidedPlaneDialog(QDialog):
                                               camera=self.window.camera_identity()))
             self.window.guided_state = None
             QMessageBox.information(
-                self, "Kalibrierung gespeichert",
-                f"Kontrollfehler {plane['control_mm']:.3f} mm. Zum Einmessen die Kamera auf Z {plane['z']:.3f} fahren.")
+                self, tr("Kalibrierung gespeichert"),
+                tr("Kontrollfehler {:.3f} mm. Zum Einmessen die Kamera auf Z {:.3f} fahren.").format(
+                   plane['control_mm'], plane['z']))
             self.accept()
 
         self.window.submit(lambda: guided_plane(fit, check, centers, tolerance, tolerance), saved)

@@ -18,13 +18,14 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, 
 
 from . import endstops, surface
 from .controllers.base import LinkError
+from .i18n import tr
 from .pages import big_button, card, more_menu
 from .safety import Limits
 from .sender import Sender, SenderJob, aligned_files, display_name, start_problems, start_warnings
 from .store import read, save
 
 LOG = logging.getLogger("sender")
-GCODE_FILES = "G-Code (*.nc *.gcode *.gc *.g *.ngc *.tap *.cnc *.txt);;Alle Dateien (*)"
+GCODE_FILES = tr("G-Code (*.nc *.gcode *.gc *.g *.ngc *.tap *.cnc *.txt);;Alle Dateien (*)")
 
 
 def clock(seconds):
@@ -66,7 +67,7 @@ class PathView(QWidget):
         painter.fillRect(self.rect(), QColor("#10191f"))
         if self.job is None or not self.job.path_points:
             painter.setPen(QColor("#c1d3d8"))
-            painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "Kein Programm gewählt")
+            painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, tr("Kein Programm gewählt"))
             return
         points = self.job.path_points
         xs, ys = [p[2] for p in points] + [0.0], [p[3] for p in points] + [0.0]
@@ -153,13 +154,13 @@ class SenderKeys(QObject):
         if code in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and here:
             if page.window.arrow_keys.typing(QApplication.focusWidget()):
                 if kind == QEvent.Type.KeyPress:      # Enter belongs to the input field
-                    page.window.footer.setText("Übernommen. Zum Starten Enter noch einmal halten.")
+                    page.window.footer.setText(tr("Übernommen. Zum Starten Enter noch einmal halten."))
                     QTimer.singleShot(0, page.files.setFocus)
                 return False
             if not event.isAutoRepeat():
                 if kind == QEvent.Type.KeyPress and not self.timer.isActive():
                     self.timer.start(int(page.window.link_cfg["enter_hold"] * 1000))
-                    page.window.footer.setText("Enter halten …")
+                    page.window.footer.setText(tr("Enter halten …"))
                 elif kind == QEvent.Type.KeyRelease:
                     self.timer.stop()
             return True
@@ -204,7 +205,7 @@ class SenderPage(QWidget):
         root = QVBoxLayout(self)
         self.banner = QLabel("")
         self.banner.setWordWrap(True)
-        self.banner_ok = QPushButton("Verstanden")
+        self.banner_ok = QPushButton(tr("Verstanden"))
         self.banner_ok.clicked.connect(self.clear_alert)
         self.banner_box = QWidget()
         self.banner_box.setObjectName("banner")
@@ -223,20 +224,20 @@ class SenderPage(QWidget):
         body.addLayout(left, 2)
         body.addLayout(right, 3)
 
-        frame, box = card("Programm")
+        frame, box = card(tr("Programm"))
         left.addWidget(frame, 1)
-        window.panels.add("program", "Programm", frame, frame.title, frame.head)
+        window.panels.add("program", tr("Programm"), frame, frame.title, frame.head)
         self.files = QListWidget()
         self.files.setMinimumHeight(130)
         self.files.setWordWrap(True)
         self.files.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.files.currentItemChanged.connect(self.selected)
         box.addWidget(self.files, 1)
-        box.addWidget(big_button(window, "Andere Datei …", self.open_file))
+        box.addWidget(big_button(window, tr("Andere Datei …"), self.open_file))
 
-        frame, box = card("Nullpunkt")
+        frame, box = card(tr("Nullpunkt"))
         left.addWidget(frame)
-        window.panels.add("zero", "Nullpunkt", frame, frame.title, frame.head)
+        window.panels.add("zero", tr("Nullpunkt"), frame, frame.title, frame.head)
         self.place = QLabel("–")
         self.place.setObjectName("xyz")
         box.addWidget(self.place)
@@ -247,72 +248,72 @@ class SenderPage(QWidget):
             widget = big_button(window, text, lambda a=axes: self.zero(a))
             grid.addWidget(widget, 0, column)
             self.zero_buttons.append(widget)
-        probe = big_button(window, "Z antasten", self.probe)
-        probe.setToolTip("Setzt Z0 mit der Tastplatte auf die Werkstückoberfläche.")
+        probe = big_button(window, tr("Z antasten"), self.probe)
+        probe.setToolTip(tr("Setzt Z0 mit der Tastplatte auf die Werkstückoberfläche."))
         grid.addWidget(window.gate("touch_plate", probe), 1, 0)
-        check = big_button(window, "Nullpunkt prüfen", self.check_zero)
-        check.setToolTip("Fährt knapp über den Nullpunkt, damit du siehst, ob er noch stimmt.")
+        check = big_button(window, tr("Nullpunkt prüfen"), self.check_zero)
+        check.setToolTip(tr("Fährt knapp über den Nullpunkt, damit du siehst, ob er noch stimmt."))
         grid.addWidget(check, 1, 1, 1, 2)
         self.zero_buttons += [probe, check]
         self.verdict = QWidget()
         line = QGridLayout(self.verdict)
         line.setContentsMargins(0, 0, 0, 0)
-        question = QLabel("Steht die Spitze genau über dem Nullpunkt?")
+        question = QLabel(tr("Steht die Spitze genau über dem Nullpunkt?"))
         question.setWordWrap(True)
         line.addWidget(question, 0, 0, 1, 2)
-        line.addWidget(big_button(window, "Passt", lambda: self.judge(True)), 1, 0)
-        line.addWidget(big_button(window, "Passt nicht", lambda: self.judge(False)), 1, 1)
+        line.addWidget(big_button(window, tr("Passt"), lambda: self.judge(True)), 1, 0)
+        line.addWidget(big_button(window, tr("Passt nicht"), lambda: self.judge(False)), 1, 1)
         self.verdict.setVisible(False)
         box.addWidget(self.verdict)
 
-        frame, box = card("Höhe ausgleichen", "Tastet die Oberfläche in einem Raster ab. Beim Fräsen folgt Z ihr. Vorher "
-                                              "X, Y und Z nullen. Gilt bis zum nächsten Nullen.")
+        frame, box = card(tr("Höhe ausgleichen"), tr("Tastet die Oberfläche in einem Raster ab. Beim Fräsen folgt Z "
+                                                 "ihr. Vorher X, Y und Z nullen. Gilt bis zum nächsten Nullen."))
         left.addWidget(window.gate("surface", frame))
         self.surface_state = QLabel("")
         self.surface_state.setWordWrap(True)
         box.addWidget(self.surface_state)
         line = QHBoxLayout()
         box.addLayout(line)
-        self.surface_button = big_button(window, "Raster abtasten", self.probe_surface)
+        self.surface_button = big_button(window, tr("Raster abtasten"), self.probe_surface)
         line.addWidget(self.surface_button, 1)
-        line.addWidget(more_menu(window, "…", [("Raster vergessen", self.forget_surface)]))
-        self.surface_wait = QCheckBox("An jedem Punkt warten")
-        self.surface_wait.setToolTip("Für eine lose Tastplatte: Du legst sie an jedem Punkt unter den Fräser und drückst "
-                                     "„Weiter“ oder den Starttaster. Ohne Haken muss die ganze Oberfläche leiten oder "
-                                     "ein Taster am Fräser sitzen.")
+        line.addWidget(more_menu(window, "…", [(tr("Raster vergessen"), self.forget_surface)]))
+        self.surface_wait = QCheckBox(tr("An jedem Punkt warten"))
+        self.surface_wait.setToolTip(tr("Für eine lose Tastplatte: Du legst sie an jedem Punkt unter den Fräser "
+                                        "und drückst „Weiter“ oder den Starttaster. Ohne Haken muss die ganze "
+                                        "Oberfläche leiten oder ein Taster am Fräser sitzen."))
         self.surface_wait.setChecked(bool(self.config["surface_wait"]))
         self.surface_wait.toggled.connect(self.surface_wait_changed)
         box.addWidget(self.surface_wait)
-        self.surface_next = QPushButton("Weiter, Tastplatte liegt")
+        self.surface_next = QPushButton(tr("Weiter, Tastplatte liegt"))
         self.surface_next.setObjectName("primary")
         self.surface_next.setMinimumHeight(44)
         self.surface_next.clicked.connect(self.surface_go.set)
         self.surface_next.setVisible(False)
         box.addWidget(self.surface_next)
 
-        frame, box = card("Endschalter", "Fräser auf X0/Y0 stellen, Schalter mit 1–2 mm Luft neben den Schlitten "
-                                         "schrauben, dann einlernen.")
+        frame, box = card(tr("Endschalter"), tr("Fräser auf X0/Y0 stellen, Schalter mit 1–2 mm Luft neben den "
+                                            "Schlitten schrauben, dann einlernen."))
         left.addWidget(window.gate("end_switches", frame))
         self.switch_state = QLabel("")
         self.switch_state.setWordWrap(True)
         box.addWidget(self.switch_state)
-        self.switch_go = big_button(window, "Prüfen", self.use_switches)
+        self.switch_go = big_button(window, tr("Prüfen"), self.use_switches)
         box.addWidget(self.switch_go)
         line = QHBoxLayout()
-        self.switch_teach = big_button(window, "Einlernen", self.teach_switches)
+        self.switch_teach = big_button(window, tr("Einlernen"), self.teach_switches)
         line.addWidget(self.switch_teach, 1)
-        line.addWidget(more_menu(window, "…", [("Vergessen", self.forget_switches)]))
+        line.addWidget(more_menu(window, "…", [(tr("Vergessen"), self.forget_switches)]))
         box.addLayout(line)
-        self.switch_auto = QCheckBox("Nach jedem Programm prüfen")
-        self.switch_auto.setToolTip("Fährt nach dem Programm zu den Endschaltern und warnt bei Schrittverlust.")
+        self.switch_auto = QCheckBox(tr("Nach jedem Programm prüfen"))
+        self.switch_auto.setToolTip(tr("Fährt nach dem Programm zu den Endschaltern und warnt bei Schrittverlust."))
         self.switch_auto.setChecked(bool(self.switch_config["auto"]))
         self.switch_auto.toggled.connect(self.switch_auto_changed)
         box.addWidget(self.switch_auto)
 
         self.view = PathView()
-        frame, box = card("Vorschau")
+        frame, box = card(tr("Vorschau"))
         right.addWidget(frame, 1)
-        window.panels.add("preview", "Vorschau", frame, frame.title, frame.head)
+        window.panels.add("preview", tr("Vorschau"), frame, frame.title, frame.head)
         box.addWidget(self.view, 1)
         self.state = QLabel("–")
         self.state.setWordWrap(True)
@@ -325,12 +326,12 @@ class SenderPage(QWidget):
         right.addWidget(self.bar)
         line = QHBoxLayout()
         right.addLayout(line)
-        self.start_button = QPushButton("START  (Enter halten)")
+        self.start_button = QPushButton(tr("START  (Enter halten)"))
         self.start_button.setObjectName("primary")
         self.start_button.clicked.connect(lambda: self.start_or_resume())
-        self.pause_button = QPushButton("PAUSE  (Leertaste)")
+        self.pause_button = QPushButton(tr("PAUSE  (Leertaste)"))
         self.pause_button.clicked.connect(self.pause)
-        self.stop_button = QPushButton("ABBRECHEN  (2× Esc)")
+        self.stop_button = QPushButton(tr("ABBRECHEN  (2× Esc)"))
         self.stop_button.setObjectName("abort")
         self.stop_button.clicked.connect(self.stop)
         for widget, share in ((self.start_button, 3), (self.pause_button, 2), (self.stop_button, 2)):
@@ -340,15 +341,15 @@ class SenderPage(QWidget):
         self.stop_button.setStyleSheet("QPushButton { padding: 8px 4px; font-size: 13px; }"
                                        "QPushButton:disabled { background: #e0e7eb; color: #8a989f; }")
 
-        frame, box = card("Übersteuern")
+        frame, box = card(tr("Übersteuern"))
         right.addWidget(frame)
-        window.panels.add("override", "Übersteuern", frame, frame.title, frame.head)
+        window.panels.add("override", tr("Übersteuern"), frame, frame.title, frame.head)
         grid = QGridLayout()
         box.addLayout(grid)
         self.values = {}
-        rows = (("feed", "Vorschub  (+ / −)", ((-10, "−10"), (-1, "−1"), (0, "100 %"), (1, "+1"), (10, "+10"))),
-                ("rapid", "Eilgang", ((25, "25 %"), (50, "50 %"), (100, "100 %"))),
-                ("spindle", "Spindel", ((-10, "−10"), (-1, "−1"), (0, "100 %"), (1, "+1"), (10, "+10"))))
+        rows = (("feed", tr("Vorschub  (+ / −)"), ((-10, "−10"), (-1, "−1"), (0, "100 %"), (1, "+1"), (10, "+10"))),
+                ("rapid", tr("Eilgang"), ((25, "25 %"), (50, "50 %"), (100, "100 %"))),
+                ("spindle", tr("Spindel"), ((-10, "−10"), (-1, "−1"), (0, "100 %"), (1, "+1"), (10, "+10"))))
         self.rows = {}
         for row, (kind, text, steps) in enumerate(rows):
             title = QLabel(text)
@@ -368,17 +369,18 @@ class SenderPage(QWidget):
                 grid.addWidget(widget, row, 2 + column)
                 self.rows[kind].append(widget)
                 if kind == "spindle":
-                    widget.setToolTip("Wirkt nur, wenn die Steuerung die Drehzahl regelt.")
-        self.button_card, box = card("Starttaster", "Startet das gewählte Programm und setzt es nach einer Pause fort. "
-                                     "Kurz drücken, beim Loslassen geht es los. Nur solange diese Seite offen ist.")
+                    widget.setToolTip(tr("Wirkt nur, wenn die Steuerung die Drehzahl regelt."))
+        self.button_card, box = card(tr("Starttaster"), tr("Startet das gewählte Programm und setzt es nach einer "
+                                                       "Pause fort. Kurz drücken, beim Loslassen geht es los. Nur "
+                                                       "solange diese Seite offen ist."))
         right.addWidget(window.gate("start_button", self.button_card))
-        self.use_button = QCheckBox("Aktiv am Endschalter-Eingang")
+        self.use_button = QCheckBox(tr("Aktiv am Endschalter-Eingang"))
         self.use_button.setChecked(bool(self.config["button"]))
         self.use_button.toggled.connect(self.button_changed)
         self.button_pin = QComboBox()
         self.button_pin.addItem("Z", "Z")
         self.button_pin.addItem("X", "X")
-        self.button_pin.setToolTip("X nur, wenn dort kein Endschalter angeschlossen ist.")
+        self.button_pin.setToolTip(tr("X nur, wenn dort kein Endschalter angeschlossen ist."))
         self.button_pin.setCurrentIndex(max(0, self.button_pin.findData(self.config["button_pin"])))
         self.sender.button.pin = self.button_pin.currentData()
         self.button_pin.currentIndexChanged.connect(self.button_pin_changed)
@@ -469,7 +471,7 @@ class SenderPage(QWidget):
     def open_file(self):
         self.idle()
         start = str(self.job.path.parent) if self.job else ""
-        path, _ = QFileDialog.getOpenFileName(self, "Programm laden", start,
+        path, _ = QFileDialog.getOpenFileName(self, tr("Programm laden"), start,
                                               GCODE_FILES)
         if path:
             self.remember(Path(path))
@@ -485,13 +487,13 @@ class SenderPage(QWidget):
     # -- machine -----------------------------------------------------------------------------------
     def idle(self):
         if self.sender.running:
-            raise ValueError("Ein Programm läuft. Erst abbrechen oder das Ende abwarten.")
+            raise ValueError(tr("Ein Programm läuft. Erst abbrechen oder das Ende abwarten."))
 
     def machine(self):
         self.idle()
         client = self.window.link_required(armed=True)
         if not client.can("stream"):
-            raise ValueError("Mit dieser Steuerung nicht möglich")
+            raise ValueError(tr("Mit dieser Steuerung nicht möglich"))
         return client
 
     def surface_here(self, client):
@@ -509,7 +511,7 @@ class SenderPage(QWidget):
     def zero(self, axes, values=None):
         client = self.machine()
         if set(axes) & {"X", "Y"} and self.sender.waiting():
-            raise ValueError("Beim Werkzeugwechsel nur Z nullen. Das Programm geht mit demselben X/Y weiter.")
+            raise ValueError(tr("Beim Werkzeugwechsel nur Z nullen. Das Programm geht mit demselben X/Y weiter."))
         values = values or {axis: 0.0 for axis in axes}
 
         def work():
@@ -523,7 +525,7 @@ class SenderPage(QWidget):
                 self.window.forget_reuse(quiet=True)
             self.confirmed = None
             self.checking = False
-            self.window.on_position(position, f"{', '.join(values)} genullt")
+            self.window.on_position(position, tr("{} genullt").format(', '.join(values)))
 
         self.window.submit(work, done, visible=False)
 
@@ -540,7 +542,7 @@ class SenderPage(QWidget):
             def done(position):
                 self.z_zeroed()
                 self.confirmed = None
-                self.window.on_position(position, "Z0 = Werkstückoberfläche. Tastplatte und Klemme wegnehmen.")
+                self.window.on_position(position, tr("Z0 = Werkstückoberfläche. Tastplatte und Klemme wegnehmen."))
 
             self.window.submit(work, done, visible=False)
 
@@ -552,7 +554,7 @@ class SenderPage(QWidget):
 
         def done(position):
             self.checking = True
-            self.window.on_position(position, "Steht über X0/Y0. Spitze anschauen.")
+            self.window.on_position(position, tr("Steht über X0/Y0. Spitze anschauen."))
 
         self.window.submit(lambda: client.check_zero(height, min(feed, 1200.0), min(feed, 400.0)), done,
                            visible=False)
@@ -560,14 +562,14 @@ class SenderPage(QWidget):
     def judge(self, fits):
         self.checking = False
         if fits:
-            self.window.status("Nullpunkt passt.")
+            self.window.status(tr("Nullpunkt passt."))
             return
         client = self.window.link
         if client is not None:
             client.zeroed.clear()
         self.aligned = None
         self.window.forget_reuse(quiet=True)
-        self.warn("Der Nullpunkt stimmt nicht mehr. X, Y und Z neu nullen.")
+        self.warn(tr("Der Nullpunkt stimmt nicht mehr. X, Y und Z neu nullen."))
 
     # -- height of the surface -----------------------------------------------------------------------
     def surface_wait_changed(self, on):
@@ -581,7 +583,7 @@ class SenderPage(QWidget):
     def forget_surface(self):
         self.idle()
         if self.probing:
-            raise ValueError("Die Oberfläche wird gerade abgetastet")
+            raise ValueError(tr("Die Oberfläche wird gerade abgetastet"))
         had, self.surface = self.surface is not None, None
         if had and self.job is not None:
             self.load(self.job.path)
@@ -599,11 +601,11 @@ class SenderPage(QWidget):
         client = self.machine()
         window, cfg = self.window, self.window.link_cfg
         if self.sender.waiting():
-            raise ValueError("Erst das Programm zu Ende fräsen oder abbrechen")
+            raise ValueError(tr("Erst das Programm zu Ende fräsen oder abbrechen"))
         if self.job is None:
-            raise ValueError("Programm wählen")
+            raise ValueError(tr("Programm wählen"))
         if client.zeroed != set("XYZ"):
-            raise ValueError("Erst X, Y und Z nullen")
+            raise ValueError(tr("Erst X, Y und Z nullen"))
         window.probe_client()
         if window.sensor_tested is not client:
             window.test_sensor(False)
@@ -618,12 +620,13 @@ class SenderPage(QWidget):
         waits = self.surface_wait.isChecked()
         thickness = float(thickness) if waits else 0.0      # without the plate the tool touches the workpiece itself
         if not self.ask_travel(
-                "Raster abtasten",
-                f"{len(xs) * len(ys)} Punkte ({len(xs)} × {len(ys)}) über dem Programm. Die Maschine fährt "
-                f"{thickness + cfg['surface_height']:g} mm über Z0 von Punkt zu Punkt und tastet jeden an.\n\n"
-                + ("Du legst die Tastplatte an jedem Punkt unter den Fräser. " if waits else
-                   "Die Oberfläche leitet und ist angeklemmt, oder ein Taster sitzt am Fräser. ")
-                + "Klemme am Fräser, Spannmittel aus dem Weg, Spindel aus?"):
+                tr("Raster abtasten"),
+                tr("{} Punkte ({} × {}) über dem Programm. Die Maschine fährt {:g} mm über Z0 von Punkt zu Punkt "
+                   "und tastet jeden an.\n\n").format(
+                   len(xs) * len(ys), len(xs), len(ys), thickness + cfg['surface_height'])
+                + (tr("Du legst die Tastplatte an jedem Punkt unter den Fräser. ") if waits else
+                   tr("Die Oberfläche leitet und ist angeklemmt, oder ein Taster sitzt am Fräser. "))
+                + tr("Klemme am Fräser, Spannmittel aus dem Weg, Spindel aus?")):
             return
 
         def wait(number, total):
@@ -634,7 +637,7 @@ class SenderPage(QWidget):
                 self.surface_waits = False
 
         def say(text):
-            window.worker_text = f"Oberfläche abtasten: {text}"
+            window.worker_text = tr("Oberfläche abtasten: {}").format(text)
 
         def work():
             return surface.probe(
@@ -647,8 +650,8 @@ class SenderPage(QWidget):
             self.surface_job = None
             self.load(self.job.path)
             low, high = result.span()
-            window.on_position(client.position(), f"Oberfläche abgetastet: {low:+.2f} bis {high:+.2f} mm. "
-                                                  "Das Programm folgt ihr jetzt.")
+            window.on_position(client.position(), tr("Oberfläche abgetastet: {:+.2f} bis {:+.2f} mm. Das Programm "
+                                                     "folgt ihr jetzt.").format(low, high))
 
         self.checking = False
         window.submit(work, done, visible=False)
@@ -658,14 +661,14 @@ class SenderPage(QWidget):
         self.surface_next.setVisible(self.surface_waits)
         self.surface_button.setEnabled(bool(ready) and not self.sender.running and not self.probing)
         if self.probing:
-            text = self.window.worker_text or "Wird abgetastet …"
+            text = self.window.worker_text or tr("Wird abgetastet …")
             if self.surface_waits:
-                text += "\nTastplatte unter den Fräser legen, dann „Weiter“."
+                text += tr("\nTastplatte unter den Fräser legen, dann „Weiter“.")
         elif self.surface is not None:
             low, high = self.surface[0].span()
-            text = f"✓ {self.surface[0].heights.size} Punkte, {low:+.2f} bis {high:+.2f} mm"
+            text = tr("✓ {} Punkte, {:+.2f} bis {:+.2f} mm").format(self.surface[0].heights.size, low, high)
         else:
-            text = "Noch nicht abgetastet"
+            text = tr("Noch nicht abgetastet")
         self.surface_state.setText(text)
 
     # -- end switches ------------------------------------------------------------------------------
@@ -693,9 +696,9 @@ class SenderPage(QWidget):
             if self.switches_saved(client):
                 client.switches = dict(self.switch_config["offset"])
             elif self.switch_config["offset"]:
-                self.save_switches(offset=None, g54=None, note="Nullpunkt wurde außerhalb der App geändert.")
+                self.save_switches(offset=None, g54=None, note=tr("Nullpunkt wurde außerhalb der App geändert."))
         elif self.switch_config["offset"] and not client.switches:
-            self.save_switches(offset=None, g54=None, note="X/Y wurde neu genullt.")
+            self.save_switches(offset=None, g54=None, note=tr("X/Y wurde neu genullt."))
 
     @property
     def touching(self):
@@ -723,7 +726,7 @@ class SenderPage(QWidget):
 
     def towards(self, axis):
         minus = self.window.link_cfg[f"switch_side_{axis.lower()}"] < 0
-        return {"X": ("nach rechts", "nach links"), "Y": ("nach hinten", "nach vorn")}[axis][minus]
+        return {"X": (tr("nach rechts"), tr("nach links")), "Y": (tr("nach hinten"), tr("nach vorn"))}[axis][minus]
 
     def ask_travel(self, title, text):
         return self.window.simulation or self.window.ask(title, text)
@@ -732,12 +735,12 @@ class SenderPage(QWidget):
         client = self.machine()
         endstops.ready(client)
         if not {"X", "Y"} <= client.zeroed:
-            raise ValueError("Erst X und Y nullen")
+            raise ValueError(tr("Erst X und Y nullen"))
         if not self.ask_travel(
-                "Endschalter einlernen",
-                "Steht der Fräser über X0/Y0, und sind beide Schalter neben dem Schlitten festgeschraubt?\n\n"
-                f"Die Maschine fährt langsam bis zu {endstops.TEACH_REACH:g} mm {self.towards('X')} und "
-                f"{self.towards('Y')}. Weg frei und Spindel aus?"):
+                tr("Endschalter einlernen"),
+                tr("Steht der Fräser über X0/Y0, und sind beide Schalter neben dem Schlitten festgeschraubt?\n\n"
+                   "Die Maschine fährt langsam bis zu {:g} mm {} und {}. Weg frei und Spindel aus?").format(
+                   endstops.TEACH_REACH, self.towards('X'), self.towards('Y'))):
             return
         height = self.travel_height()
 
@@ -746,10 +749,11 @@ class SenderPage(QWidget):
                 self.warn(problem)
                 return
             self.save_switches(offset=offset, g54=list(client.wco[:2]), note="")
-            text = f"Endschalter eingelernt: X {offset['X']:+.2f} / Y {offset['Y']:+.2f} mm."
+            text = tr("Endschalter eingelernt: X {:+.2f} / Y {:+.2f} mm.").format(offset['X'], offset['Y'])
             pressed = [axis for axis in endstops.AXES if offset[axis] * client.switch_side[axis] < 0.3]
             if pressed:
-                text += f" {' und '.join(pressed)} sitzt zu nah. Besser 1–2 mm wegschieben und neu einlernen."
+                text += tr(" {} sitzt zu nah. Besser 1–2 mm wegschieben und neu einlernen.").format(
+                           tr(" und ").join(pressed))
             self.window.on_position(client.position(), text)
 
         self.run_switches(lambda c: endstops.teach(c, height), done)
@@ -763,12 +767,13 @@ class SenderPage(QWidget):
             return
         missing = [axis for axis in endstops.AXES if axis not in self.switch_seen]
         if missing:
-            raise ValueError(f"Zur Probe erst Endschalter {' und '.join(missing)} einmal von Hand drücken")
+            raise ValueError(tr("Zur Probe erst Endschalter {} einmal von Hand drücken").format(
+                                tr(" und ").join(missing)))
         if not self.ask_travel(
-                "X0/Y0 zurückholen",
-                f"Die Maschine fährt auf der jetzigen Höhe {self.towards('X')} und {self.towards('Y')}, bis die "
-                f"Schalter klicken (je höchstens {endstops.RESTORE_REACH:g} mm).\n\n"
-                "Fräser oben, Weg frei, Spindel aus? Schalter und Platte seit dem Einlernen nicht bewegt?"):
+                tr("X0/Y0 zurückholen"),
+                tr("Die Maschine fährt auf der jetzigen Höhe {} und {}, bis die Schalter klicken (je höchstens "
+                   "{:g} mm).\n\nFräser oben, Weg frei, Spindel aus? Schalter und Platte seit dem Einlernen nicht "
+                   "bewegt?").format(self.towards('X'), self.towards('Y'), endstops.RESTORE_REACH)):
             return
 
         def done(client, position, problem):
@@ -777,8 +782,8 @@ class SenderPage(QWidget):
                 return
             self.save_switches(g54=list(client.wco[:2]), note="")
             self.confirmed = None
-            self.window.on_position(position, "X0/Y0 zurückgeholt."
-                                    + ("" if "Z" in client.zeroed else " Jetzt Z nullen."))
+            self.window.on_position(position, tr("X0/Y0 zurückgeholt.")
+                                    + ("" if "Z" in client.zeroed else tr(" Jetzt Z nullen.")))
 
         self.run_switches(endstops.restore, done)
 
@@ -788,27 +793,29 @@ class SenderPage(QWidget):
 
         def done(client, deviation, problem):
             if problem:
-                self.zero_lost(f"Endschalter-Prüfung fehlgeschlagen: {problem} Danach „X0/Y0 zurückholen“.")
+                self.zero_lost(tr("Endschalter-Prüfung fehlgeschlagen: {} Danach „X0/Y0 zurückholen“.").format(
+                                  problem))
                 return
             text = " / ".join(f"{axis} {deviation[axis]:+.2f}" for axis in endstops.AXES) + " mm"
             if endstops.lost(deviation, client.switch_tolerance):
-                self.zero_lost(f"Schrittverlust: {text}. Letztes Teil prüfen, dann „X0/Y0 zurückholen“ und Z neu "
-                               "nullen.")
+                self.zero_lost(tr("Schrittverlust: {}. Letztes Teil prüfen, dann „X0/Y0 zurückholen“ und Z neu "
+                                  "nullen.").format(text))
                 return
             stamp = time.strftime("%H:%M")
-            self.save_switches(note=f"Geprüft {stamp}: passt ({text})")
-            self.window.on_position(client.position(), f"{before}Endschalter geprüft, kein Schrittverlust ({text}).")
+            self.save_switches(note=tr("Geprüft {}: passt ({})").format(stamp, text))
+            self.window.on_position(client.position(), tr("{}Endschalter geprüft, kein Schrittverlust ({}).").format(
+                                                          before, text))
 
         self.run_switches(lambda c: endstops.check(c, height), done)
 
     def check_after_program(self, before, tries=30):
         if self.window.job is None and not self.sender.running:
             self.check_switches(before)
-            self.window.status(before + "Fährt zu den Endschaltern und prüft …")
+            self.window.status(before + tr("Fährt zu den Endschaltern und prüft …"))
         elif tries and not self.sender.running:       # a short position reading is still under way
             QTimer.singleShot(60, lambda: self.check_after_program(before, tries - 1))
         else:
-            self.window.status(before + "Endschalter wurden nicht geprüft.")
+            self.window.status(before + tr("Endschalter wurden nicht geprüft."))
 
     def zero_lost(self, text):
         """The commanded position no longer fits the machine. The plate itself has not moved."""
@@ -823,28 +830,28 @@ class SenderPage(QWidget):
         if self.window.link is not None:
             self.window.link.switches = {}
         self.save_switches(offset=None, g54=None, note="")
-        self.window.status("Endschalter vergessen.")
+        self.window.status(tr("Endschalter vergessen."))
 
     def show_switches(self, client, ready, report):
         offset = self.switch_config["offset"]
         known = ready and {"X", "Y"} <= client.zeroed
         if report:
             self.switch_seen |= report["pins"] & {"X", "Y"}
-            live = " · ".join(f"{axis} {'gedrückt' if axis in report['pins'] else 'frei'}" for axis in endstops.AXES)
+            live = " · ".join(f"{axis} {tr("gedrückt") if axis in report['pins'] else tr("frei")}" for axis in endstops.AXES)
         else:
-            live = "nicht verbunden"
-        lines = [f"Eingänge: {live}"]
+            live = tr("nicht verbunden")
+        lines = [tr("Eingänge: {}").format(live)]
         if self.touching:
-            lines = ["Endschalter werden angefahren …"]
+            lines = [tr("Endschalter werden angefahren …")]
         elif offset:
-            lines.append(f"Eingelernt: X {offset['X']:+.2f} / Y {offset['Y']:+.2f} mm neben X0/Y0")
+            lines.append(tr("Eingelernt: X {:+.2f} / Y {:+.2f} mm neben X0/Y0").format(offset['X'], offset['Y']))
         else:
-            lines.append("Noch nicht eingelernt")
+            lines.append(tr("Noch nicht eingelernt"))
         if self.switch_config["note"]:
             lines.append(self.switch_config["note"])
         self.switch_state.setText("\n".join(lines))
         free = ready and not self.sender.running and not self.touching and client.can("switches")
-        self.switch_go.setText("Prüfen" if known or not offset else "X0/Y0 zurückholen")
+        self.switch_go.setText(tr("Prüfen") if known or not offset else tr("X0/Y0 zurückholen"))
         self.switch_go.setEnabled(bool(free and offset))
         self.switch_teach.setEnabled(bool(free and known))
 
@@ -867,30 +874,30 @@ class SenderPage(QWidget):
         """(reasons that block, warnings to confirm) for the program that is selected now."""
         client = self.window.link
         if client is not None and not client.can("stream"):
-            return ["Mit dieser Steuerung nicht möglich"], []
+            return [tr("Mit dieser Steuerung nicht möglich")], []
         waiting = self.sender.waiting()
         if self.job is not None and self.job.changed() and not waiting:
             self.load(self.job.path)
         problems = start_problems(client, self.job, self.limits())
         if self.job is None and getattr(self, "problem", ""):
-            problems = [text for text in problems if "Programm wählen" not in text] + [self.problem]
+            problems = [text for text in problems if tr("Programm wählen") not in text] + [self.problem]
         if self.alert:
-            problems.append("Oben „Verstanden“ drücken")
+            problems.append(tr("Oben „Verstanden“ drücken"))
         if self.touching:
-            problems.append("Endschalter werden angefahren")
+            problems.append(tr("Endschalter werden angefahren"))
         if self.probing:
-            problems.append("Oberfläche wird abgetastet")
+            problems.append(tr("Oberfläche wird abgetastet"))
         if self.surface is not None and self.job is not None and not getattr(self.job, "leveled", False):
-            problems.append("Das Höhenraster ist kleiner als das Programm. Neu abtasten oder Raster vergessen.")
+            problems.append(tr("Das Höhenraster ist kleiner als das Programm. Neu abtasten oder Raster vergessen."))
         if self.checking:
-            problems.append("Links antworten: Passt der Nullpunkt?")
+            problems.append(tr("Links antworten: Passt der Nullpunkt?"))
         if problems:
             return problems, []
         report = self.sender.report
         if report is None:
-            return ["Position wird gelesen …"], []
+            return [tr("Position wird gelesen …")], []
         if report["state"] != "Idle":
-            return [f"Maschine ist nicht bereit ({report['state']})"], []
+            return [tr("Maschine ist nicht bereit ({})").format(report['state'])], []
         if waiting:
             return [], []
         warnings = self.warnings(client, report)
@@ -900,7 +907,7 @@ class SenderPage(QWidget):
         aligned = self.aligned is not None and self.aligned[0] is client and self.aligned[1] == self.job.path
         warnings = start_warnings(client, self.job, report, aligned)
         for axis, depth in endstops.crossing(client, self.job.summary).items():
-            warnings.append(f"Das Programm fährt in {axis} {depth:.1f} mm über den Endschalter hinaus.")
+            warnings.append(tr("Das Programm fährt in {} {:.1f} mm über den Endschalter hinaus.").format(axis, depth))
         return warnings
 
     def confirm_key(self, client, warnings):
@@ -914,27 +921,27 @@ class SenderPage(QWidget):
         window = self.window
         if window.job is not None:
             if window.job_visible or tries <= 0:
-                window.status("Eine Anfrage ist noch aktiv.")
+                window.status(tr("Eine Anfrage ist noch aktiv."))
             else:        # only a short position reading: go on right after it
                 QTimer.singleShot(60, lambda: self.start_or_resume(source, tries - 1))
             return
         problems, warnings = self.problems()
         if problems:
-            window.status("Start nicht möglich: " + " · ".join(problems))
+            window.status(tr("Start nicht möglich: ") + " · ".join(problems))
             QApplication.beep()
             return
         if warnings:
             if source == "Taster":
-                window.status("Bitte zuerst am PC bestätigen: " + " ".join(warnings))
+                window.status(tr("Bitte zuerst am PC bestätigen: ") + " ".join(warnings))
                 QApplication.beep()
                 return
             self.confirmed = self.confirm_key(window.link, self.warnings(window.link, self.sender.report))
-            window.status("Hinweis bestätigt. Noch einmal START drücken, um loszufahren.")
+            window.status(tr("Hinweis bestätigt. Noch einmal START drücken, um loszufahren."))
             return
         LOG.info("Start durch %s", source)
         resume = self.sender.waiting() is not None
         self.act(lambda: self.sender.start(window.link, self.job, resume=resume))
-        window.status(f"Programm läuft: {display_name(self.job.path)}")
+        window.status(tr("Programm läuft: {}").format(display_name(self.job.path)))
 
     def act(self, callback):
         try:
@@ -949,7 +956,7 @@ class SenderPage(QWidget):
     def stop(self):
         if self.sender.waiting():
             self.sender.give_up()
-            self.window.status("Programm nach dem Werkzeugwechsel nicht fortgesetzt.")
+            self.window.status(tr("Programm nach dem Werkzeugwechsel nicht fortgesetzt."))
             return
         self.act(self.sender.stop)
 
@@ -965,12 +972,12 @@ class SenderPage(QWidget):
         if self.window.link is None or self.sender.report is None:
             return ""
         if self.hard_limits():
-            return "⚠ Gesperrt: Der Endschalter-Alarm der Steuerung ist an ($21=1)."
+            return tr("⚠ Gesperrt: Der Endschalter-Alarm der Steuerung ist an ($21=1).")
         if self.button_taken():
-            return "⚠ Gesperrt: Am X-Eingang sitzt der Endschalter. Taster an Z anschließen."
+            return tr("⚠ Gesperrt: Am X-Eingang sitzt der Endschalter. Taster an Z anschließen.")
         button = self.sender.button
         pressed = button.rest is not None and button.level != button.rest
-        return f"Eingang {button.pin}: {'gedrückt' if pressed else 'in Ruhe'}"
+        return tr("Eingang {}: {}").format(button.pin, tr("gedrückt") if pressed else tr("in Ruhe"))
 
     def button_taken(self):
         """The X input belongs to the end switch as soon as the switches are taught."""
@@ -1003,7 +1010,7 @@ class SenderPage(QWidget):
             self.aligned = None
             window.forget_reuse(quiet=True)
             window.reset_measurement()
-            self.warn(f"{text} Vor dem nächsten Start neu nullen.")
+            self.warn(tr("{} Vor dem nächsten Start neu nullen.").format(text))
         elif kind == "failed":
             self.warn(text)
         elif kind == "change":
@@ -1015,11 +1022,11 @@ class SenderPage(QWidget):
             seconds[str(self.job.path)] = round(self.sender.seconds, 1)
             self.config["seconds"] = seconds
             save(self.store, self.config)
-            text = f"Fertig in {clock(self.sender.seconds)}. Bereit für das nächste Teil."
+            text = tr("Fertig in {}. Bereit für das nächste Teil.").format(clock(self.sender.seconds))
             client = window.link
             if (window.has("end_switches") and self.switch_config["auto"] and client is not None and client.switches and client.armed
                     and not client.settings.get(21)):
-                self.check_after_program(f"Fertig in {clock(self.sender.seconds)}. ")
+                self.check_after_program(tr("Fertig in {}. ").format(clock(self.sender.seconds)))
                 return
         self.confirmed = self.confirmed if kind == "done" else None
         window.status(text)
@@ -1080,42 +1087,44 @@ class SenderPage(QWidget):
             elapsed = time.monotonic() - sender.started
             left = self.expected_seconds() * (1 - sender.fraction)
             if sender.stopping:
-                text, colour = "Wird abgebrochen …", "#f6dfc4"
+                text, colour = tr("Wird abgebrochen …"), "#f6dfc4"
             elif paused:
-                text, colour = "PAUSE · Enter halten = weiter, Esc = abbrechen", "#f6dfc4"
+                text, colour = tr("PAUSE · Enter halten = weiter, Esc = abbrechen"), "#f6dfc4"
             else:
-                text, colour = "LÄUFT", "#c9ecd6"
+                text, colour = tr("LÄUFT"), "#c9ecd6"
                 if report and report["feed"]:
                     text += f" · {report['feed']:.0f} mm/min"
-            text += (f"\n{sender.fraction * 100:.0f} % · Zeile {sender.done} von {len(sender.job.lines)} · "
-                     f"{clock(elapsed)} gelaufen, noch ca. {clock(left)}")
+            text += (tr("\n{:.0f} % · Zeile {} von {} · {} gelaufen, noch ca. {}").format(
+                        sender.fraction * 100, sender.done, len(sender.job.lines), clock(elapsed), clock(left)))
             self.bar.setValue(int(sender.fraction * 1000))
-            self.start_button.setText("WEITER  (Enter halten)")
+            self.start_button.setText(tr("WEITER  (Enter halten)"))
             self.start_button.setEnabled(paused and not sender.stopping)
         else:
             self.bar.setValue(int(sender.fraction * 1000) if waiting else 0)
-            self.start_button.setText("WEITER  (Enter halten)" if waiting else "START  (Enter halten)")
+            self.start_button.setText(tr("WEITER  (Enter halten)") if waiting else tr("START  (Enter halten)"))
             problems, warnings = self.problems()
             self.start_button.setEnabled(not problems)
             name = display_name(self.job.path) if self.job else ""
             if waiting:
-                text, colour = (f"WERKZEUGWECHSEL · {waiting.tool or 'nächstes Werkzeug'} einsetzen\nFräser frei fahren, "
-                                "wechseln, Z an derselben Stelle wie vorher nullen, Tastplatte weg."), "#f6dfc4"
+                text, colour = (tr("WERKZEUGWECHSEL · {} einsetzen\nFräser frei fahren, wechseln, Z an derselben "
+                                   "Stelle wie vorher nullen, Tastplatte weg.").format(
+                                   waiting.tool or tr("nächstes Werkzeug"))), "#f6dfc4"
                 if problems:
                     text += "\n• " + "\n• ".join(problems)
                 else:
-                    text += ("\nBereit. " + ("Spindel einschalten, dann" if window.link_cfg["manual_spindle"] else "")
-                             + " WEITER: fährt hoch, über die letzte Stelle und fräst weiter.").replace("  ", " ")
+                    text += (tr("\nBereit. ") + (tr("Spindel einschalten, dann") if window.link_cfg["manual_spindle"] else "")
+                             + tr(" WEITER: fährt hoch, über die letzte Stelle und fräst weiter.")).replace("  ", " ")
             elif problems:
-                text, colour = "Noch nicht startbereit:\n• " + "\n• ".join(problems), "#f1e3e4"
+                text, colour = tr("Noch nicht startbereit:\n• ") + "\n• ".join(problems), "#f1e3e4"
             elif warnings:
-                text, colour = ("Bitte prüfen:\n• " + "\n• ".join(warnings)
-                                + "\nSTART drücken zum Bestätigen, noch einmal zum Losfahren."), "#f6dfc4"
+                text, colour = (tr("Bitte prüfen:\n• ") + "\n• ".join(warnings)
+                                + tr("\nSTART drücken zum Bestätigen, noch einmal zum Losfahren.")), "#f6dfc4"
             else:
-                tools = f" · {len(self.job.changes) + 1} Werkzeuge" if self.job.changes else ""
-                tool = f"\nBeginnt mit {self.job.tool}" if self.job.tool and self.job.changes else ""
-                text, colour = (f"BEREIT · {name}\nDauer ca. {clock(self.expected_seconds())}{tools}{tool}"
-                                + (" · Spindel einschalten, dann starten." if window.link_cfg["manual_spindle"]
+                tools = tr(" · {} Werkzeuge").format(len(self.job.changes) + 1) if self.job.changes else ""
+                tool = tr("\nBeginnt mit {}").format(self.job.tool) if self.job.tool and self.job.changes else ""
+                text, colour = (tr("BEREIT · {}\nDauer ca. {}{}{}").format(
+                                   name, clock(self.expected_seconds()), tools, tool)
+                                + (tr(" · Spindel einschalten, dann starten.") if window.link_cfg["manual_spindle"]
                                    else "")), "#c9ecd6"
         self.state.setText(text)
         self.state.setStyleSheet(f"background: {colour}; padding: 10px; border-radius: 5px; font-size: 14px;")

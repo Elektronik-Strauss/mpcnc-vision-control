@@ -5,6 +5,8 @@ import sys
 
 import cv2 as cv
 
+from .i18n import tr
+
 LOG = logging.getLogger(__name__)
 LINUX_DEVICES = Path("/sys/class/video4linux")
 BACKENDS = {"win32": {"DSHOW": "DirectShow", "MSMF": "Media Foundation"}}
@@ -64,7 +66,8 @@ def resolve_index(config, devices):
         return config["index"]
     matches = [index for index, label in devices if label == name]
     if not matches:
-        raise RuntimeError(f"Kamera „{name}“ nicht gefunden. USB-Kabel prüfen oder oben eine andere Kamera wählen.")
+        raise RuntimeError(tr("Kamera „{}“ nicht gefunden. USB-Kabel prüfen oder oben eine andere Kamera wählen.").format(
+                              name))
     # Several identical models: keep the stored position among equally named devices.
     position = config.get("device_position", 0)
     return matches[position] if position < len(matches) else matches[0]

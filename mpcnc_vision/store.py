@@ -10,6 +10,7 @@ import numpy as np
 
 from .features import feature_settings
 from .geometry import coordinates, signed_area
+from .i18n import tr
 from .safety import Limits
 
 
@@ -40,23 +41,23 @@ class Carrier:
 
     def __post_init__(self):
         if not isinstance(self.id, str) or not self.id.strip() or not self.name.strip():
-            raise ValueError("Nummer und Name eintragen")
+            raise ValueError(tr("Nummer und Name eintragen"))
         if (len(self.dimensions) != 2 or not all(isfinite(x) and x > 0 for x in self.dimensions)
                 or len(self.marker_ids) != 3 or len(set(self.marker_ids)) != 3
                 or not all(type(v) is int and 0 <= v < 1000 for v in self.marker_ids)):
-            raise ValueError("Gültige Abmessungen sowie drei unterschiedliche ArUco-IDs erforderlich")
+            raise ValueError(tr("Gültige Abmessungen sowie drei unterschiedliche ArUco-IDs erforderlich"))
         refs = coordinates(self.references, 2)
         if refs.shape not in ((3, 2), (4, 2)) or abs(signed_area(refs)) < 1:
-            raise ValueError("Referenzen A, B, C (optional D) müssen ein gültiges Dreieck bilden")
+            raise ValueError(tr("Referenzen A, B, C (optional D) müssen ein gültiges Dreieck bilden"))
         if len(refs) == 4 and min(np.linalg.norm(refs[3] - refs[i]) for i in range(3)) < 10:
-            raise ValueError("Kreuz D liegt zu nah an A, B oder C")
+            raise ValueError(tr("Kreuz D liegt zu nah an A, B oder C"))
         coordinates([self.origin, *self.nests.values(), *self.height_positions], 2)
         for value in (self.distance_tol, self.residual_tol, self.max_angle, self.max_shift,
                       self.max_height_span, self.max_height_residual, self.max_tilt, self.max_z_error):
             if not isfinite(value) or value <= 0:
-                raise ValueError("Toleranzen müssen positiv und endlich sein")
+                raise ValueError(tr("Toleranzen müssen positiv und endlich sein"))
         if not isfinite(self.nominal_z):
-            raise ValueError("Nennhöhe muss endlich sein")
+            raise ValueError(tr("Nennhöhe muss endlich sein"))
         if self.limits:
             Limits(**self.limits)
 
@@ -119,38 +120,38 @@ DEFAULT_LINK = {"controller": "grbl", "port": "", "baud": 115200, "jog_feed": 60
                 "beside_source": True, "surface_step": 20.0, "surface_height": 3.0, "surface_reach": 2.0, "rapid_xy": 2400.0, "rapid_z": 480.0,
                 "switch_tolerance": 0.3, "switch_side_x": -1, "switch_side_y": -1}
 # key: (lowest, highest, name for messages)
-LINK_RANGES = {"jog_feed": (10, 3000, "Tempo Steuerkreuz"), "timeout": (.1, 10, "Antwortzeit"),
-               "move_timeout": (1, 120, "Max. Fahrzeit"), "measurement_max_age": (60, 3600, "Einmessung gültig"),
-               "probe_travel": (1, 60, "Antastweg"), "probe_feed": (5, 300, "Antasttempo"),
-               "probe_slow_feed": (2, 60, "Antasttempo langsam"), "camera_feed": (20, 1500, "Kameratempo"),
-               "check_height": (.5, 100, "Höhe beim Prüfen"), "enter_hold": (.1, 3, "Enter halten"),
-               "surface_step": (5, 200, "Rasterabstand"), "surface_height": (.5, 30, "Fahrhöhe beim Abtasten"),
-               "surface_reach": (.2, 20, "Größte Höhenabweichung"),
-               "rapid_xy": (10, 20000, "Eilgang X/Y"), "rapid_z": (10, 5000, "Eilgang Z"),
-               "switch_tolerance": (.05, 5, "Toleranz Endschalter")}
+LINK_RANGES = {"jog_feed": (10, 3000, tr("Tempo Steuerkreuz")), "timeout": (.1, 10, tr("Antwortzeit")),
+               "move_timeout": (1, 120, tr("Max. Fahrzeit")), "measurement_max_age": (60, 3600, tr("Einmessung gültig")),
+               "probe_travel": (1, 60, tr("Antastweg")), "probe_feed": (5, 300, tr("Antasttempo")),
+               "probe_slow_feed": (2, 60, tr("Antasttempo langsam")), "camera_feed": (20, 1500, tr("Kameratempo")),
+               "check_height": (.5, 100, tr("Höhe beim Prüfen")), "enter_hold": (.1, 3, tr("Enter halten")),
+               "surface_step": (5, 200, tr("Rasterabstand")), "surface_height": (.5, 30, tr("Fahrhöhe beim Abtasten")),
+               "surface_reach": (.2, 20, tr("Größte Höhenabweichung")),
+               "rapid_xy": (10, 20000, tr("Eilgang X/Y")), "rapid_z": (10, 5000, tr("Eilgang Z")),
+               "switch_tolerance": (.05, 5, tr("Toleranz Endschalter"))}
 
 
 def validate_link(cfg):
     unknown = set(cfg) - set(DEFAULT_LINK)
     if unknown:
-        raise ValueError(f"Unbekannte Einstellung: {', '.join(sorted(unknown))}")
+        raise ValueError(tr("Unbekannte Einstellung: {}").format(', '.join(sorted(unknown))))
     if cfg["controller"] not in CONTROLLERS or type(cfg["port"]) is not str:
-        raise ValueError("Unbekannte Steuerung")
+        raise ValueError(tr("Unbekannte Steuerung"))
     if type(cfg["baud"]) is not int or not 1200 <= cfg["baud"] <= 4_000_000:
-        raise ValueError("Ungültige Baudrate")
+        raise ValueError(tr("Ungültige Baudrate"))
     for key in ("allow_real_writes", "manual_spindle", "beside_source"):
         if type(cfg[key]) is not bool:
-            raise ValueError(f"{key} muss true oder false sein")
+            raise ValueError(tr("{} muss true oder false sein").format(key))
     for key, (low, high, name) in LINK_RANGES.items():
         if type(cfg[key]) not in (int, float) or not low <= cfg[key] <= high:
-            raise ValueError(f"{name}: {low:g} bis {high:g} erlaubt")
+            raise ValueError(tr("{}: {:g} bis {:g} erlaubt").format(name, low, high))
     if cfg["probe_slow_feed"] > cfg["probe_feed"]:
-        raise ValueError("Langsames Antasten darf nicht schneller sein als das erste")
+        raise ValueError(tr("Langsames Antasten darf nicht schneller sein als das erste"))
     if cfg["switch_side_x"] not in (-1, 1) or cfg["switch_side_y"] not in (-1, 1):
-        raise ValueError("Seite der Endschalter muss -1 oder 1 sein")
+        raise ValueError(tr("Seite der Endschalter muss -1 oder 1 sein"))
     thickness = cfg["probe_thickness"]
     if thickness is not None and not (type(thickness) in (int, float) and 0 <= thickness <= 50):
-        raise ValueError("Tastplattendicke: 0 bis 50 mm erlaubt")
+        raise ValueError(tr("Tastplattendicke: 0 bis 50 mm erlaubt"))
 
 
 def load_settings(folder):
@@ -158,6 +159,8 @@ def load_settings(folder):
     0.18 is taken over; that file stays as it is, so the old version keeps working."""
     folder = Path(folder)
     stored = read(folder / CONFIG, None)
+    if stored is not None and set(stored) <= {"language"}:
+        stored = None
     old = read(folder / "settings.json", None) if stored is None else None
     if old is not None:
         stored = {"camera": old.get("camera", {}), "link": old.get("estlcam", {})}
@@ -172,39 +175,47 @@ def load_settings(folder):
 
 
 def save_settings(folder, camera, link, features):
-    save(Path(folder) / CONFIG, {"camera": camera, "link": link, "features": features})
+    path = Path(folder) / CONFIG
+    language = {key: value for key, value in (read(path, None) or {}).items() if key == "language"}
+    save(path, {"camera": camera, "link": link, "features": features} | language)
+
+
+def save_language(folder, language):
+    """Counts from the next start."""
+    path = Path(folder) / CONFIG
+    save(path, (read(path, None) or {}) | {"language": language})
 
 
 def validate_camera(config):
     unknown = set(config) - set(DEFAULT_CAMERA)
     if unknown:
-        raise ValueError(f"Unbekannte Kameraeinstellung: {', '.join(sorted(unknown))}")
+        raise ValueError(tr("Unbekannte Kameraeinstellung: {}").format(', '.join(sorted(unknown))))
     if config["device_name"] is not None and (type(config["device_name"]) is not str or not config["device_name"]):
-        raise ValueError("Kameraname muss Text oder null sein")
+        raise ValueError(tr("Kameraname muss Text oder null sein"))
     if type(config["device_position"]) is not int or config["device_position"] < 0:
-        raise ValueError("device_position benötigt eine Ganzzahl ≥ 0")
+        raise ValueError(tr("device_position benötigt eine Ganzzahl ≥ 0"))
     for key in ("index", "width", "height", "frames"):
         if type(config[key]) is not int:
-            raise ValueError(f"Kameraeinstellung {key} benötigt eine Ganzzahl")
+            raise ValueError(tr("Kameraeinstellung {} benötigt eine Ganzzahl").format(key))
     if not (0 <= config["index"] <= 63 and 320 <= config["width"] <= 4096
             and 240 <= config["height"] <= 2160 and 3 <= config["frames"] <= 25):
-        raise ValueError("Ungültiger Kameraindex, Auflösung oder Serienlänge")
+        raise ValueError(tr("Ungültiger Kameraindex, Auflösung oder Serienlänge"))
     if config["backend"] not in ("DSHOW", "MSMF", "ANY"):
-        raise ValueError("Unbekanntes Kamerabackend")
+        raise ValueError(tr("Unbekanntes Kamerabackend"))
     for key, lower, upper in (("fps", 1, 120), ("min_focus", 0, 1e5), ("min_marker_edge", 25, 1000),
                               ("min_marker_contrast", 30, 255), ("min_marker_quality", .65, 1),
                               ("max_jitter", .05, 2), ("height_tolerance", .005, 1),
                               ("burst_timeout", .5, 20), ("settle_time", 0, 5)):
         if not lower <= config[key] <= upper:
-            raise ValueError(f"Ungültige Kameraeinstellung {key}")
+            raise ValueError(tr("Ungültige Kameraeinstellung {}").format(key))
     if type(config["hidden"]) is not list or not all(type(name) is str for name in config["hidden"]):
-        raise ValueError("hidden benötigt eine Liste von Kameranamen")
+        raise ValueError(tr("hidden benötigt eine Liste von Kameranamen"))
     if type(config["display_rotation"]) is not int or config["display_rotation"] not in (0, 90, 180, 270):
-        raise ValueError("display_rotation muss 0, 90, 180 oder 270 sein")
+        raise ValueError(tr("display_rotation muss 0, 90, 180 oder 270 sein"))
     for key in ("display_mirror", "eco", "overlay"):
         if type(config[key]) is not bool:
-            raise ValueError(f"{key} muss true oder false sein")
+            raise ValueError(tr("{} muss true oder false sein").format(key))
     for key in ("auto_exposure", "exposure", "focus", "autofocus"):
         if config[key] is not None and not isfinite(config[key]):
-            raise ValueError(f"Ungültige Kameraeinstellung {key}")
+            raise ValueError(tr("Ungültige Kameraeinstellung {}").format(key))
 

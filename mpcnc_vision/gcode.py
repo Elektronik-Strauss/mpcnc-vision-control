@@ -8,15 +8,17 @@ import math
 import re
 from pathlib import Path
 
+from .i18n import tr
+
 AXES = "XYZ"
 WORD = re.compile(r"([A-Z])\s*([+-]?(?:\d+\.?\d*|\.\d+))")
 COMMENT = re.compile(r"\([^)]*\)|;.*$")
 # G-codes that bypass the work coordinate system, change it, or are not rotation-safe.
-REFUSED = {"G10": "Koordinatensystem ändern", "G18": "Bogenebene XZ", "G19": "Bogenebene YZ",
-           "G28": "Referenzposition", "G30": "Referenzposition",
-           "G43.1": "Werkzeuglänge", "G53": "Maschinenkoordinaten", "G55": "Koordinatensystem",
-           "G56": "Koordinatensystem", "G57": "Koordinatensystem", "G58": "Koordinatensystem",
-           "G59": "Koordinatensystem", "G92": "Koordinatenverschiebung", "G91.1": "inkrementelle Bogenmitten"}
+REFUSED = {"G10": tr("Koordinatensystem ändern"), "G18": tr("Bogenebene XZ"), "G19": tr("Bogenebene YZ"),
+           "G28": tr("Referenzposition"), "G30": tr("Referenzposition"),
+           "G43.1": tr("Werkzeuglänge"), "G53": tr("Maschinenkoordinaten"), "G55": tr("Koordinatensystem"),
+           "G56": tr("Koordinatensystem"), "G57": tr("Koordinatensystem"), "G58": tr("Koordinatensystem"),
+           "G59": tr("Koordinatensystem"), "G92": tr("Koordinatenverschiebung"), "G91.1": tr("inkrementelle Bogenmitten")}
 MOTION = {"G0", "G1", "G2", "G3", "G38.2", "G38.3", "G38.4", "G38.5", "G80"}
 
 
@@ -88,11 +90,11 @@ def parse_line(raw, number):
     position = 0
     for match in WORD.finditer(text):
         if text[position:match.start()].strip():
-            raise ProgramError(f"Zeile {number}: nicht lesbar: {raw.strip()!r}")
+            raise ProgramError(tr("Zeile {}: nicht lesbar: {!r}").format(number, raw.strip()))
         words.append((match.group(1), match.group(2)))
         position = match.end()
     if text[position:].strip():
-        raise ProgramError(f"Zeile {number}: nicht lesbar: {raw.strip()!r}")
+        raise ProgramError(tr("Zeile {}: nicht lesbar: {!r}").format(number, raw.strip()))
     return words
 
 
@@ -102,13 +104,13 @@ class Program:
     def __init__(self, path, lines=None, numbers=None):
         self.path = Path(path).resolve(strict=True)
         if not self.path.is_file():
-            raise ProgramError("CNC-Programmdatei nicht gefunden")
+            raise ProgramError(tr("CNC-Programmdatei nicht gefunden"))
         self.lines = cleaned(read_lines(self.path)) if lines is None else lines
         self.numbers = numbers or list(range(1, len(self.lines) + 1))     # line numbers in the file
         self.points = []
         self._walk()
         if not self.points:
-            raise ProgramError("Programm enthält keine XYZ-Bewegung")
+            raise ProgramError(tr("Programm enthält keine XYZ-Bewegung"))
 
     def _walk(self, emit=None):
         absolute = True
@@ -120,7 +122,8 @@ class Program:
             codes = [_code(letter, value) for letter, value in words if letter in "GM"]
             for code in codes:
                 if code in REFUSED:
-                    raise ProgramError(f"Zeile {number}: {code} ({REFUSED[code]}) wird nicht unterstützt")
+                    raise ProgramError(tr("Zeile {}: {} ({}) wird nicht unterstützt").format(
+                                          number, code, REFUSED[code]))
             if "G90" in codes:
                 absolute = True
             if "G91" in codes:
@@ -135,7 +138,7 @@ class Program:
                     emit(raw, None)
                 continue
             if motion is None:
-                raise ProgramError(f"Zeile {number}: Achswerte ohne Bewegungsart")
+                raise ProgramError(tr("Zeile {}: Achswerte ohne Bewegungsart").format(number))
             start = list(position)
             for index, axis in enumerate(AXES):
                 if axis in axis_words:
@@ -143,7 +146,7 @@ class Program:
                     known[index] = True
             if ("X" in axis_words or "Y" in axis_words) and not (known[0] and known[1]):
                 if absolute:
-                    raise ProgramError(f"Zeile {number}: XY-Startpunkt unbekannt (X und Y vorher setzen)")
+                    raise ProgramError(tr("Zeile {}: XY-Startpunkt unbekannt (X und Y vorher setzen)").format(number))
             if all(known) and emit is None:
                 self.points.append(tuple(position))
             if emit:
@@ -166,12 +169,13 @@ class Program:
                 add(_plain(raw))
                 return
             if not block["absolute"]:
-                raise ProgramError("Programm verwendet G91 (inkrementell). Höhenausgleich nur mit G90-Programmen.")
+                raise ProgramError(tr("Programm verwendet G91 (inkrementell). Höhenausgleich nur mit "
+                                      "G90-Programmen."))
             motion, start, end = block["motion"], block["start"], block["end"]
             rest = "".join(f"{l}{v}" for l, v in block["words"]
                            if l not in "XYZIJKR" and not (l == "G" and _code(l, v) in MOTION))
             if motion not in ("G0", "G1", "G2", "G3"):
-                raise ProgramError("Antastfahrt im Programm wird nicht unterstützt")
+                raise ProgramError(tr("Antastfahrt im Programm wird nicht unterstützt"))
             if not all(block["known"]):          # before the first full position: nothing to correct yet
                 add(rest + motion + "".join(f"{a}{v:.4f}" for a, v in block["axis_words"].items()))
                 return
@@ -256,7 +260,7 @@ def arc_centre(start, end, words, clockwise):
         dx, dy = end[0] - start[0], end[1] - start[1]
         chord = math.hypot(dx, dy)
         if chord < 1e-9 or abs(radius) * 2 < chord - 1e-6:
-            raise ProgramError("R-Bogen ohne gültigen Mittelpunkt")
+            raise ProgramError(tr("R-Bogen ohne gültigen Mittelpunkt"))
         height = math.sqrt(max(radius * radius - chord * chord / 4, 0.0))
         # GRBL: positive R = arc up to 180°. Centre to the right of start→end for G2, to the left for G3.
         side = (-1 if clockwise else 1) * (1 if radius > 0 else -1)
@@ -308,13 +312,14 @@ def _transformed(self, linear, target):
             out.append(_plain(raw))
             return
         if not block["absolute"]:
-            raise ProgramError("Programm verwendet G91 (inkrementell). Verzerrungsausgleich nur mit G90-Programmen.")
+            raise ProgramError(tr("Programm verwendet G91 (inkrementell). Verzerrungsausgleich nur mit "
+                                  "G90-Programmen."))
         words, motion = block["words"], block["motion"]
         others = [(l, v) for l, v in words if l not in "XYZIJRG"]
         gcodes = [_code(l, v) for l, v in words if l == "G" and _code(l, v) not in ("G2", "G3", "G0", "G1")]
         if motion in ("G2", "G3"):
             if not all(block["known"]):
-                raise ProgramError("Bogen ohne bekannten Startpunkt")
+                raise ProgramError(tr("Bogen ohne bekannten Startpunkt"))
             clockwise = motion == "G2"
             start, end = block["start"], block["end"]
             centre = arc_centre(start, end, words, clockwise)
@@ -338,7 +343,7 @@ def _transformed(self, linear, target):
                 x, y = turn(block["end"][0], block["end"][1])
                 parts.append(f"X{x:.4f}Y{y:.4f}")
             elif letter in "IJR":
-                raise ProgramError("Bogenwerte ohne G2/G3")
+                raise ProgramError(tr("Bogenwerte ohne G2/G3"))
             elif letter in "GM":
                 parts.append(_code(letter, value))
             else:

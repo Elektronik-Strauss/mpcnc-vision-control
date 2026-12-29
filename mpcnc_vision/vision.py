@@ -6,6 +6,8 @@ from math import ceil
 import cv2 as cv
 import numpy as np
 
+from .i18n import tr
+
 DICTIONARY = cv.aruco.getPredefinedDictionary(cv.aruco.DICT_5X5_1000)
 SIZE = 140
 # Fine crosshair below the code, in code pixels (code square = 0..SIZE). The camera finds the code,
@@ -18,7 +20,7 @@ CROSS_LINE_MM = 0.3
 def marker_tile(marker_id, precision=True, cross=True, line_px=2):
     """Marker image. With cross=False the cross is left out, for drawing it as a fine vector line."""
     if not 0 <= marker_id < 1000:
-        raise ValueError("ArUco-ID muss zwischen 0 und 999 liegen")
+        raise ValueError(tr("ArUco-ID muss zwischen 0 und 999 liegen"))
     code = cv.aruco.generateImageMarker(DICTIONARY, marker_id, SIZE)
     if not precision:
         return cv.copyMakeBorder(code, 20, 20, 20, 20, cv.BORDER_CONSTANT, value=255)
@@ -145,16 +147,16 @@ class Detector:
 def aggregate(hits, *, total_frames, min_ratio=0.8, max_jitter=0.55):
     minimum = max(3, ceil(total_frames * min_ratio))
     if len(hits) < minimum:
-        raise ValueError("Marker fehlt in zu vielen Einzelbildern oder ist beschädigt")
+        raise ValueError(tr("Marker fehlt in zu vielen Einzelbildern oder ist beschädigt"))
     points = np.asarray([hit.center for hit in hits])
     distances = np.linalg.norm(points - np.median(points, axis=0), axis=1)
     inliers = distances <= max_jitter
     if sum(inliers) < minimum:
-        raise ValueError("Markerposition schwankt zu stark")
+        raise ValueError(tr("Markerposition schwankt zu stark"))
     points = points[inliers]
     mean = points.mean(axis=0)
     if np.max(np.linalg.norm(points - mean, axis=1)) > max_jitter:
-        raise ValueError("Streuung der Markerposition zu hoch")
+        raise ValueError(tr("Streuung der Markerposition zu hoch"))
     return Hit(tuple(mean), min(hit.quality for hit, keep in zip(hits, inliers) if keep))
 
 
@@ -169,7 +171,7 @@ def find_cross(image, *, min_area_ratio=0.0001, search=1.0, near=None, report=No
     ignored. The centre is the intersection of the two lines fitted with sub-pixel weights.
     ``report`` (dict) receives diagnostics for error messages. Returns Hit or None.
     """
-    info = {"reason": "kein dunkles Objekt im Suchbereich", "contrast": 0.0, "score": 0.0, "candidates": 0}
+    info = {"reason": tr("kein dunkles Objekt im Suchbereich"), "contrast": 0.0, "score": 0.0, "candidates": 0}
 
     def give_up(reason):
         info["reason"] = reason
@@ -188,7 +190,7 @@ def find_cross(image, *, min_area_ratio=0.0001, search=1.0, near=None, report=No
     x0, y0 = max(0, int(centre[0] - reach - margin)), max(0, int(centre[1] - reach - margin))
     x1, y1 = min(w, int(centre[0] + reach + margin) + 1), min(h, int(centre[1] + reach + margin) + 1)
     if x1 - x0 < 16 or y1 - y0 < 16:
-        return give_up("Suchbereich liegt außerhalb des Bildes")
+        return give_up(tr("Suchbereich liegt außerhalb des Bildes"))
     region = gray[y0:y1, x0:x1]
     size = max(15, int(0.03 * min(w, h)) | 1)
     kernel = cv.getStructuringElement(cv.MORPH_ELLIPSE, (size, size))
@@ -213,8 +215,8 @@ def find_cross(image, *, min_area_ratio=0.0001, search=1.0, near=None, report=No
                 report.update(info)
             return Hit((float(crossing[0] + x0), float(crossing[1] + y0)), min(1.0, max(contrast, 1.0) / 255 * 2))
     if best is None:
-        return give_up("kein Kreuz im Suchbereich" if info["candidates"] == 0 else
-                       "dunkle Flecken gefunden, aber keiner hat die Form eines Kreuzes")
+        return give_up(tr("kein Kreuz im Suchbereich") if info["candidates"] == 0 else
+                       tr("dunkle Flecken gefunden, aber keiner hat die Form eines Kreuzes"))
     _, crossing, (x, y, bw, bh, mask, level), _, angles = best
     # Dirt that touches the lines shifts the blob fit: measure both lines again along their arms.
     exact = _measure_arms(region, crossing, angles, min(w, h))

@@ -10,6 +10,8 @@ from PySide6.QtCore import QEvent, QLineF, QObject, QPoint, QPointF, QRectF, QRu
 from PySide6.QtGui import QColor, QFontMetrics, QImage, QPainter, QPen
 from PySide6.QtWidgets import QComboBox, QGridLayout, QLabel, QPushButton, QSpinBox, QToolButton, QToolTip, QWidget
 
+from .i18n import tr
+
 LOG = logging.getLogger(__name__)
 
 
@@ -114,7 +116,7 @@ def to_display(x, y, width, height, rotation=0, mirror=False):
     elif rotation == 270:
         u, v = y, width - x
     else:
-        raise ValueError(f"Ungültige Bilddrehung {rotation}")
+        raise ValueError(tr("Ungültige Bilddrehung {}").format(rotation))
     if mirror:
         u = display_size(width, height, rotation)[0] - u
     return u, v
@@ -132,14 +134,14 @@ def from_display(u, v, width, height, rotation=0, mirror=False):
         return width - u, height - v
     if rotation == 270:
         return width - v, u
-    raise ValueError(f"Ungültige Bilddrehung {rotation}")
+    raise ValueError(tr("Ungültige Bilddrehung {}").format(rotation))
 
 
 def display_frame(bgr, rotation=0, mirror=False):
     """Turned and mirrored copy of a frame, only for showing it. The input stays untouched."""
     turn = {0: None, 90: cv.ROTATE_90_CLOCKWISE, 180: cv.ROTATE_180, 270: cv.ROTATE_90_COUNTERCLOCKWISE}
     if rotation not in turn:
-        raise ValueError(f"Ungültige Bilddrehung {rotation}")
+        raise ValueError(tr("Ungültige Bilddrehung {}").format(rotation))
     shown = bgr if turn[rotation] is None else cv.rotate(bgr, turn[rotation])
     return cv.flip(shown, 1) if mirror else shown
 
@@ -172,7 +174,7 @@ class LiveImage(QWidget):
     @classmethod
     def set_view(cls, rotation, mirror):
         if rotation not in ROTATIONS:
-            raise ValueError(f"Ungültige Bilddrehung {rotation}")
+            raise ValueError(tr("Ungültige Bilddrehung {}").format(rotation))
         cls.rotation, cls.mirror = int(rotation), bool(mirror)
         for view in list(cls.views or ()):
             if view.frame is not None:
@@ -200,7 +202,7 @@ class LiveImage(QWidget):
         painter.fillRect(self.rect(), QColor("#10191f"))
         if self.image.isNull():
             painter.setPen(QColor("#c1d3d8"))
-            painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "Kein aktuelles Kamerabild")
+            painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, tr("Kein aktuelles Kamerabild"))
             self.target = QRectF()
             return
         scale = min(self.width()/self.image.width(), self.height()/self.image.height())
@@ -262,13 +264,13 @@ class HeightMap(QWidget):
         painter.fillRect(self.rect(), QColor("#10191f"))
         painter.setPen(QColor("#dce8ed"))
         if self.surface is None:
-            painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "Höhenkarte · noch keine Messwerte")
+            painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, tr("Höhenkarte · noch keine Messwerte"))
             return
         points = self.surface.points
         low, high = points.min(axis=0), points.max(axis=0)
         box = self.rect().adjusted(48, 36, -44, -44)
         painter.drawRect(box)
-        painter.drawText(48, 23, f"Z [mm] · {low[2]:.3f} bis {high[2]:.3f}")
+        painter.drawText(48, 23, tr("Z [mm] · {:.3f} bis {:.3f}").format(low[2], high[2]))
         painter.drawText(48, self.height()-17, "X → [mm]     Y ↑ [mm]")
         for x, y, z in points:
             uv = np.divide((x, y)-low[:2], high[:2]-low[:2],
@@ -302,7 +304,7 @@ class JogPanel(QWidget):
         grid = QGridLayout(self)
         grid.setContentsMargins(0, 4, 0, 4)
         grid.setSpacing(4)
-        self.setToolTip("Klicken = ein Schritt, halten = fahren. Auch mit den Pfeiltasten, Z mit Bild auf/ab.")
+        self.setToolTip(tr("Klicken = ein Schritt, halten = fahren. Auch mit den Pfeiltasten, Z mit Bild auf/ab."))
         for index, (label, direction) in enumerate(self.DIRECTIONS):
             if direction is None:
                 continue
@@ -311,7 +313,7 @@ class JogPanel(QWidget):
         grid.addWidget(self.key("Z↓", {"Z": -1}), 3, 4)
         self.step = QComboBox()
         for value in (0.01, 0.05, 0.1, 0.5, 1.0, 5.0, 10.0):
-            self.step.addItem(f"Schritt {value:g} mm", value)
+            self.step.addItem(tr("Schritt {:g} mm").format(value), value)
         self.step.setCurrentIndex(4)
         self.feed = QSpinBox()
         self.feed.setRange(20, 3000)

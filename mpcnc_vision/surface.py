@@ -7,6 +7,7 @@ import time
 import numpy as np
 
 from .controllers.base import LinkError
+from .i18n import tr
 
 MOST = 15            # points per axis
 LEAST = 5.0          # mm between two points
@@ -19,7 +20,7 @@ class Surface:
         self.xs, self.ys = np.asarray(xs, float), np.asarray(ys, float)
         self.heights = np.asarray(heights, float)          # heights[row of y][column of x]
         if self.heights.shape != (len(self.ys), len(self.xs)) or not np.isfinite(self.heights).all():
-            raise ValueError("Höhenraster unvollständig")
+            raise ValueError(tr("Höhenraster unvollständig"))
 
     @staticmethod
     def _cell(values, value):
@@ -55,7 +56,7 @@ def cut_bounds(job):
     """(x0, y0, x1, y1) of everything the program mills, without rapid moves."""
     points = [(x, y) for _, rapid, x, y, _ in job.path_points if not rapid]
     if not points:
-        raise ValueError("Das Programm fräst nichts")
+        raise ValueError(tr("Das Programm fräst nichts"))
     xs, ys = zip(*points)
     return min(xs), min(ys), max(xs), max(ys)
 
@@ -79,7 +80,7 @@ def probe(client, xs, ys, *, thickness, height, reach, travel_feed, feed, slow_f
     ``height``: gap above the probing surface while travelling. ``reach``: largest accepted deviation.
     ``wait(number, total)`` is called over every point (touch plate moved by hand), else nothing."""
     if client.zeroed != set("XYZ"):
-        raise ValueError("Erst X, Y und Z nullen")
+        raise ValueError(tr("Erst X, Y und Z nullen"))
     say = say or (lambda text: None)
     total = len(xs) * len(ys)
     heights = np.full((len(ys), len(xs)), np.nan)
@@ -93,8 +94,8 @@ def probe(client, xs, ys, *, thickness, height, reach, travel_feed, feed, slow_f
         for column in columns:
             number += 1
             if client.abort.is_set():
-                raise LinkError("STOPP gedrückt. Abtasten beendet.")
-            say(f"Punkt {number} von {total}")
+                raise LinkError(tr("STOPP gedrückt. Abtasten beendet."))
+            say(tr("Punkt {} von {}").format(number, total))
             client.move_to_work_xy((xs[column], y), travel_feed)
             if wait is not None:
                 wait(number, total)
@@ -104,8 +105,8 @@ def probe(client, xs, ys, *, thickness, height, reach, travel_feed, feed, slow_f
             contact = client.probe_z(height + reach, feed, slow_feed)
             value = contact - client.wco[2] - thickness
             if abs(value) > reach:
-                raise ValueError(f"Punkt {number} liegt {value:+.2f} mm neben Z0, erlaubt sind {reach:g} mm. "
-                                 "Tastplatte und Klemme prüfen.")
+                raise ValueError(tr("Punkt {} liegt {:+.2f} mm neben Z0, erlaubt sind {:g} mm. Tastplatte und "
+                                    "Klemme prüfen.").format(number, value, reach))
             heights[row, column] = value
     return Surface(xs, ys, heights)
 
@@ -115,9 +116,9 @@ def wait_for(event, client, pause=1.0):
     event.clear()
     while not event.wait(0.1):
         if client.abort.is_set():
-            raise LinkError("STOPP gedrückt. Abtasten beendet.")
+            raise LinkError(tr("STOPP gedrückt. Abtasten beendet."))
     deadline = time.monotonic() + pause
     while time.monotonic() < deadline:
         if client.abort.is_set():
-            raise LinkError("STOPP gedrückt. Abtasten beendet.")
+            raise LinkError(tr("STOPP gedrückt. Abtasten beendet."))
         time.sleep(0.05)

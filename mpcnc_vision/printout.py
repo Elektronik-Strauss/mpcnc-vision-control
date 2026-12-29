@@ -2,6 +2,7 @@
 from PySide6.QtCore import QMarginsF, QRectF, Qt
 from PySide6.QtGui import QFont, QImage, QPageLayout, QPageSize, QPainter, QPdfWriter, QPen
 
+from .i18n import tr
 from .vision import CROSS_ARM, CROSS_CENTER, CROSS_LINE_MM, SIZE, marker_tile
 
 SETUP_MARKER = 999
@@ -16,7 +17,7 @@ class Sheet:
         self.writer.setResolution(DPI)
         self.writer.setPageLayout(QPageLayout(QPageSize(QPageSize.PageSizeId.A4), QPageLayout.Orientation.Portrait,
                                               QMarginsF(0, 0, 0, 0), QPageLayout.Unit.Millimeter))
-        self.writer.setTitle("MPCNC Vision Control · Druckvorlagen")
+        self.writer.setTitle(tr("MPCNC Vision Control · Druckvorlagen"))
         self.painter = QPainter(self.writer)
         self.y = 0.0
 
@@ -64,7 +65,8 @@ class Sheet:
         font.setPointSizeF(8)
         self.painter.setFont(font)
         self.painter.drawText(self.rect(x, y + 1, length, 5), int(Qt.AlignmentFlag.AlignCenter),
-                              f"Kontrollmaß {length:.0f} mm · muss beim Nachmessen genau {length:.0f} mm sein")
+                              tr("Kontrollmaß {:.0f} mm · muss beim Nachmessen genau {:.0f} mm sein").format(
+                                 length, length))
 
     def marker(self, marker_id, x, y, code_mm, caption, side=None):
         tile = marker_tile(marker_id, True, cross=False)
@@ -127,10 +129,10 @@ def sheet_layout(width, height, code_mm):
     scale = code_mm / SIZE
     tile_w, tile_h = TILE_PX[0] * scale, TILE_PX[1] * scale
     if width < 2*tile_w + 2*MARGIN + 25 or height < 2*tile_h + 2*MARGIN + 8:
-        raise ValueError(f"Etikett zu klein für {code_mm:.0f}-mm-Marker. Mindestens "
-                         f"{2*tile_w + 2*MARGIN + 25:.0f} × {2*tile_h + 2*MARGIN + 8:.0f} mm oder kleinere Marker.")
+        raise ValueError(tr("Etikett zu klein für {:.0f}-mm-Marker. Mindestens {:.0f} × {:.0f} mm oder kleinere "
+                            "Marker.").format(code_mm, 2*tile_w + 2*MARGIN + 25, 2*tile_h + 2*MARGIN + 8))
     if width > PAGE_W - 2*LEFT or height > 215:
-        raise ValueError(f"Etikett passt nicht auf A4 (höchstens {PAGE_W - 2*LEFT:.0f} × 215 mm)")
+        raise ValueError(tr("Etikett passt nicht auf A4 (höchstens {:.0f} × 215 mm)").format(PAGE_W - 2*LEFT))
     tiles = [(MARGIN, MARGIN), (width - MARGIN - tile_w, MARGIN), (MARGIN, height - MARGIN - tile_h)]
     rings = [[x + RING_PX[0]*scale, height - (y + RING_PX[1]*scale)] for x, y in tiles]
     return tiles, rings, (tile_w, tile_h)
@@ -144,49 +146,51 @@ def write_print_pack(path, workpiece=None, *, setup_id=SETUP_MARKER, per_row=9, 
     if workpiece is not None:
         ids = workpiece["marker_ids"]
         if len(ids) != 3 or len(set(ids) | {setup_id}) != 4:
-            raise ValueError("Drei verschiedene Marker und ein eigener Einrichtmarker nötig")
+            raise ValueError(tr("Drei verschiedene Marker und ein eigener Einrichtmarker nötig"))
         tiles, _, (tile_w, tile_h) = sheet_layout(workpiece["width"], workpiece["height"], workpiece["code_mm"])
     if (per_row + 1) * square_mm > PAGE_W - 2*LEFT or (per_column + 1) * square_mm > 170:
-        raise ValueError("Schachbrett passt nicht auf A4. Quadrat kleiner wählen.")
+        raise ValueError(tr("Schachbrett passt nicht auf A4. Quadrat kleiner wählen."))
     pages = 4 if workpiece else 3
     sheet = Sheet(path)
     try:
-        sheet.heading("MPCNC Vision Control · Druckvorlagen", f"Seite 1 von {pages}")
-        sheet.text("Drucken", 12, True)
-        sheet.text("Mit „100 %“ bzw. „Tatsächliche Größe“ auf mattes Papier drucken, nicht „An Seite anpassen“. Danach "
-                   "das Kontrollmaß unten nachmessen.", gap=4)
-        sheet.text("Verwenden", 12, True)
-        steps = ("Seite 2: Schachbrett ohne Blasen auf eine ebene, feste Platte kleben. Damit wird unter "
-                 "„Kalibrieren“ die Linse vermessen.\n"
-                 "Seite 3: Einrichtmarker ausschneiden und auf den Maschinentisch kleben. Damit wird die Lage der "
-                 "Kamera neben der Spindel vermessen.")
+        sheet.heading(tr("MPCNC Vision Control · Druckvorlagen"), tr("Seite 1 von {}").format(pages))
+        sheet.text(tr("Drucken"), 12, True)
+        sheet.text(tr("Mit „100 %“ bzw. „Tatsächliche Größe“ auf mattes Papier drucken, nicht „An Seite anpassen“. "
+                      "Danach das Kontrollmaß unten nachmessen."), gap=4)
+        sheet.text(tr("Verwenden"), 12, True)
+        steps = (tr("Seite 2: Schachbrett ohne Blasen auf eine ebene, feste Platte kleben. Damit wird unter "
+                    "„Kalibrieren“ die Linse vermessen.\nSeite 3: Einrichtmarker ausschneiden und auf den "
+                    "Maschinentisch kleben. Damit wird die Lage der Kamera neben der Spindel vermessen."))
         if workpiece:
-            steps += (f"\nSeite 4: Etikett für „{workpiece['name']}“ ausschneiden und flach auf die Platte kleben. "
-                      "Alle drei Marker müssen sichtbar bleiben.")
+            steps += (tr("\nSeite 4: Etikett für „{}“ ausschneiden und flach auf die Platte kleben. Alle drei "
+                         "Marker müssen sichtbar bleiben.").format(workpiece['name']))
         sheet.text(steps, gap=4)
         sheet.scale_bar(LEFT, PAGE_H - 22)
 
         sheet.new_page()
-        sheet.heading("Schachbrett · Linsenkalibrierung", f"Seite 2 von {pages} · {per_row} × {per_column} innere "
-                      f"Ecken · Quadrat {square_mm:.1f} mm")
-        sheet.text("Auf eine ebene Platte kleben, ein Quadrat nachmessen und das Maß in der App eintragen.", gap=6)
+        sheet.heading(tr("Schachbrett · Linsenkalibrierung"), tr("Seite 2 von {} · {} × {} innere Ecken · Quadrat "
+                                                             "{:.1f} mm").format(
+                                                             pages, per_row, per_column, square_mm))
+        sheet.text(tr("Auf eine ebene Platte kleben, ein Quadrat nachmessen und das Maß in der App eintragen."), gap=6)
         sheet.chessboard((PAGE_W - (per_row + 1) * square_mm) / 2, sheet.y, per_row, per_column, square_mm)
         sheet.scale_bar(LEFT, PAGE_H - 22)
 
         sheet.new_page()
-        sheet.heading("Einrichtmarker · Kamera zur Spindel einmessen", f"Seite 3 von {pages} · ID {setup_id}")
-        sheet.text("Fest auf den Maschinentisch kleben. Die Fräserspitze kommt später genau auf die Mitte des "
-                   "feinen Kreuzes unter dem Quadrat.", gap=8)
+        sheet.heading(tr("Einrichtmarker · Kamera zur Spindel einmessen"), tr("Seite 3 von {} · ID {}").format(
+                pages, setup_id))
+        sheet.text(tr("Fest auf den Maschinentisch kleben. Die Fräserspitze kommt später genau auf die Mitte des "
+                      "feinen Kreuzes unter dem Quadrat."), gap=8)
         setup_w = TILE_PX[0] / SIZE * 30
-        sheet.marker(setup_id, (PAGE_W - setup_w) / 2, sheet.y, 30, f"Einrichtmarker · ID {setup_id}")
+        sheet.marker(setup_id, (PAGE_W - setup_w) / 2, sheet.y, 30, tr("Einrichtmarker · ID {}").format(setup_id))
         sheet.scale_bar(LEFT, PAGE_H - 22)
 
         if workpiece:
             sheet.new_page()
             width, height = workpiece["width"], workpiece["height"]
-            sheet.heading(f"Werkstück-Etikett · {workpiece['name']}",
-                          f"Seite 4 von 4 · {width:.0f} × {height:.0f} mm · Marker A {ids[0]}, B {ids[1]}, C {ids[2]}")
-            sheet.text("An der Außenlinie ausschneiden und flach auf die Platte kleben.", gap=6)
+            sheet.heading(tr("Werkstück-Etikett · {}").format(workpiece['name']),
+                          tr("Seite 4 von 4 · {:.0f} × {:.0f} mm · Marker A {}, B {}, C {}").format(
+                             width, height, ids[0], ids[1], ids[2]))
+            sheet.text(tr("An der Außenlinie ausschneiden und flach auf die Platte kleben."), gap=6)
             x0, y0 = (PAGE_W - width) / 2, sheet.y
             for x1, y1, x2, y2 in ((x0, y0, x0 + width, y0), (x0 + width, y0, x0 + width, y0 + height),
                                    (x0 + width, y0 + height, x0, y0 + height), (x0, y0 + height, x0, y0)):
@@ -211,8 +215,8 @@ def write_print_pack(path, workpiece=None, *, setup_id=SETUP_MARKER, per_row=9, 
             info_left = x0 + MARGIN + tile_w + 4
             sheet.painter.drawText(sheet.rect(info_left, y0 + height - MARGIN - 14, width - tile_w - 2*MARGIN - 4, 14),
                                    int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom),
-                                   f"MPCNC Vision · A {ids[0]} · B {ids[1]} · C {ids[2]}\n"
-                                   f"Nullpunkt: ↙ untere linke Ecke dieses Etiketts")
+                                   tr("MPCNC Vision · A {} · B {} · C {}\nNullpunkt: ↙ untere linke Ecke dieses "
+                                      "Etiketts").format(ids[0], ids[1], ids[2]))
             sheet.scale_bar(LEFT, PAGE_H - 22)
     finally:
         sheet.finish()
@@ -225,11 +229,11 @@ def write_chessboards(path, boards=CHESSBOARDS):
     """One A4 page with chessboards in several sizes, for cameras with a small field of view."""
     sheet = Sheet(path)
     try:
-        sheet.heading("Schachbrett · Linsenkalibrierung",
-                      "A4 · Drucken mit 100 % bzw. „Tatsächliche Größe“, NICHT „An Seite anpassen“")
-        sheet.text("Das größte Brett nehmen, das mit etwas Rand ganz ins Kamerabild passt. Ausschneiden und ohne "
-                   "Blasen auf eine feste, ebene Platte kleben. Ein Quadrat nachmessen und das Maß in der App "
-                   "eintragen.", 10)
+        sheet.heading(tr("Schachbrett · Linsenkalibrierung"),
+                      tr("A4 · Drucken mit 100 % bzw. „Tatsächliche Größe“, NICHT „An Seite anpassen“"))
+        sheet.text(tr("Das größte Brett nehmen, das mit etwas Rand ganz ins Kamerabild passt. Ausschneiden und "
+                      "ohne Blasen auf eine feste, ebene Platte kleben. Ein Quadrat nachmessen und das Maß in der "
+                      "App eintragen."), 10)
         sheet.y += 8
         sheet.scale_bar(LEFT, sheet.y)
         sheet.y += 16
@@ -248,11 +252,11 @@ def write_chessboards(path, boards=CHESSBOARDS):
             font.setBold(True)
             sheet.painter.setFont(font)
             sheet.painter.drawText(sheet.rect(LEFT, sheet.y, PAGE_W - 2 * LEFT, 6), int(Qt.AlignmentFlag.AlignCenter),
-                                   f"{per_row} × {per_column} innere Ecken · Quadrat {square:g} mm · "
-                                   f"Brett {width:g} × {height:g} mm")
+                                   tr("{} × {} innere Ecken · Quadrat {:g} mm · Brett {:g} × {:g} mm").format(
+                                      per_row, per_column, square, width, height))
             sheet.y += 14
         if sheet.y > PAGE_H - 10:
-            raise ValueError("Schachbretter passen nicht auf eine A4-Seite")
+            raise ValueError(tr("Schachbretter passen nicht auf eine A4-Seite"))
     finally:
         sheet.finish()
 
@@ -264,11 +268,11 @@ def write_cross_sheet(path, arm_mm=8.0, line_mm=0.5):
     app measures stretch and skew of the plate and builds them into the program."""
     sheet = Sheet(path)
     try:
-        sheet.heading("Plattenkreuze A, B, C und D",
-                      "A4 · Drucken mit 100 % bzw. „Tatsächliche Größe“, NICHT „An Seite anpassen“")
-        sheet.text("Ausschneiden und flach auf die Platte kleben: A unten links, B oben links, C unten rechts, "
-                   "D (optional) oben rechts. Möglichst nahe an die Ecken der Platte. Die Lage muss nicht genau "
-                   "sein, die App misst sie.", 10, gap=8)
+        sheet.heading(tr("Plattenkreuze A, B, C und D"),
+                      tr("A4 · Drucken mit 100 % bzw. „Tatsächliche Größe“, NICHT „An Seite anpassen“"))
+        sheet.text(tr("Ausschneiden und flach auf die Platte kleben: A unten links, B oben links, C unten rechts, "
+                      "D (optional) oben rechts. Möglichst nahe an die Ecken der Platte. Die Lage muss nicht genau "
+                      "sein, die App misst sie."), 10, gap=8)
         size = 40.0
         left = (PAGE_W - 2 * size - 20) / 2
         top = sheet.y + 4

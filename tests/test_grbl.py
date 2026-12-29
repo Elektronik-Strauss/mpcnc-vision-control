@@ -371,3 +371,12 @@ def test_connect_in_feed_hold_explains_reset():
     simulator.state = "Hold"
     with pytest.raises(LinkError, match="„Fortsetzen“ drücken"):
         client.connect()
+
+
+@pytest.mark.parametrize("info, expected", [
+    ("[VER:1.1h.20190825:]", ("GRBL", "1.1h")),
+    ("[VER:1.3a.20211103:]", ("Grbl_ESP32", "1.3a")),
+])
+def test_known_firmware(info, expected):
+    from mpcnc_vision.controllers.grbl import firmware_version
+    assert firmware_version(info) == expected
