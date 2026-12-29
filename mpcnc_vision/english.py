@@ -1548,6 +1548,5 @@ TEXTS = {
     "Einzelpunkt": "Single point",
     "Ebene": "Plane",
     "Raster": "Grid",
-    "Sprache": "Language",
     "Gilt ab dem nächsten Start.": "Counts from the next start.",
 }

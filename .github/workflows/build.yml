@@ -1,6 +1,6 @@
 name: Programme bauen
 
-# Ein Tag wie v0.20.0 baut die Programme und legt einen Release-Entwurf an.
+# Ein Tag wie v0.21.0 baut die Programme und legt einen Release-Entwurf an.
 on:
   push:
     tags: ["v*"]
@@ -67,9 +67,9 @@ jobs:
           if (-not (Test-Path $iscc)) { choco install innosetup --yes --no-progress }
           & $iscc "/DVersion=$env:VERSION" packaging\windows.iss
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Compress-Archive dist\MPCNC-Vision-Control "dist\MPCNC-Vision-Control-$env:VERSION-Windows.zip"
           $setup = "dist\MPCNC-Vision-Control-$env:VERSION-Windows-Setup.exe"
-          Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=$env:RUNNER_TEMP\app" -Wait
+          Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/LANG=en', "/DIR=$env:RUNNER_TEMP\app" -Wait
+          if (-not (Select-String -Quiet 'language=en' "$env:RUNNER_TEMP\app\install.ini")) { throw 'Sprache fehlt' }
           $env:QT_QPA_PLATFORM = 'offscreen'
           $run = Start-Process "$env:RUNNER_TEMP\app\MPCNC-Vision-Control.exe" -ArgumentList '--smoke', '--data-dir', 'smoke-installiert' -Wait -PassThru
           exit $run.ExitCode
@@ -81,13 +81,12 @@ jobs:
         run: ditto -c -k --keepParent "dist/MPCNC Vision Control.app" "dist/MPCNC-Vision-Control-$VERSION-${{ matrix.name }}.zip"
       - uses: actions/upload-artifact@v7
         with:
-          name: ${{ matrix.name }}
+          archive: false       # die Datei selbst herunterladen, nicht noch einmal in ein ZIP verpackt
           path: |
             dist/MPCNC-Vision-Control-*.zip
             dist/MPCNC-Vision-Control-*.tar.gz
             dist/MPCNC-Vision-Control-*.exe
           if-no-files-found: error
-          compression-level: 0
 
   release:
     if: startsWith(github.ref, 'refs/tags/')

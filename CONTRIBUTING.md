@@ -28,14 +28,15 @@ pyinstaller packaging/mpcnc-vision.spec
 ```
 
 Das Ergebnis liegt in `dist`. Der Windows-Installer entsteht danach mit
-[Inno Setup](https://jrsoftware.org/isinfo.php): `iscc /DVersion=0.20.0 packaging\windows.iss`
+[Inno Setup](https://jrsoftware.org/isinfo.php): `iscc /DVersion=0.21.0 packaging\windows.iss`
 
-**Release:** Version in `mpcnc_vision/__init__.py` und `CHANGELOG.md` anpassen, dann einen Tag wie `v0.20.0` setzen.
+**Release:** Version in `mpcnc_vision/__init__.py` und `CHANGELOG.md` anpassen, dann einen Tag wie `v0.21.0` setzen.
 GitHub baut die Programme und legt einen Entwurf unter Releases an.
 
 ## Regeln für Änderungen
 
-- Oberfläche auf Deutsch, kurz. Zusatzinfos in den Tooltip, und nur, was man wirklich braucht.
+- Texte der Oberfläche kurz und auf Deutsch, umschlossen mit `tr("…")`. Die englische Fassung steht in
+  `mpcnc_vision/english.py`, ein Test meldet fehlende. Zusatzinfos in den Tooltip, und nur, was man wirklich braucht.
 - Was die Maschine bewegt, braucht einen Test mit dem Simulator. Bei Zweifeln anhalten statt raten.
 - Sonderwünsche für eine einzelne Maschine als abschaltbare Funktion (`mpcnc_vision/features.py`).
 - Mit deinem Beitrag stellst du ihn unter die [MIT-Lizenz](LICENSE).
@@ -47,4 +48,4 @@ GitHub baut die Programme und legt einen Entwurf unter Releases an.
 | `mpcnc_vision/controllers` | Steuerungen und ihre Simulatoren |
 | `mpcnc_vision/geometry.py`, `vision.py`, `gcode.py` | Rechnen, Bilderkennung, Programme (ohne Oberfläche) |
 | `mpcnc_vision/ui.py`, `*_ui.py`, `pages.py` | Oberfläche |
-| `packaging` | Fertige Programme und Installer |
+| `packaging` | Fertige Programme, Installer und Druckvorlagen (`python packaging/vorlagen.py`) |

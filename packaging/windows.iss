@@ -1,4 +1,4 @@
-; Inno Setup: iscc /DVersion=0.20.0 packaging\windows.iss
+; Inno Setup: iscc /DVersion=0.21.0 packaging\windows.iss
 #ifndef Version
   #define Version "0.0.0"
 #endif
@@ -20,9 +20,11 @@ UninstallDisplayIcon={app}\MPCNC-Vision-Control.exe
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+ShowLanguageDialog=yes
 
 [Languages]
 Name: "de"; MessagesFile: "compiler:Languages\German.isl"
+Name: "en"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"
@@ -32,6 +34,13 @@ Type: filesandordirs; Name: "{app}\_internal"
 
 [Files]
 Source: "..\dist\MPCNC-Vision-Control\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
+
+; The app reads its language from here until another one is chosen in the settings.
+[INI]
+Filename: "{app}\install.ini"; Section: "setup"; Key: "language"; String: "{language}"
+
+[UninstallDelete]
+Type: files; Name: "{app}\install.ini"
 
 [Icons]
 Name: "{autoprograms}\MPCNC Vision Control"; Filename: "{app}\MPCNC-Vision-Control.exe"

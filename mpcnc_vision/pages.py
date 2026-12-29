@@ -508,7 +508,7 @@ class SettingsPage(QWidget):
         machine.addWidget(big_button(window, tr("Speichern"), self.save_link, primary=True))
         machine.addWidget(more_menu(window, tr("Mehr …"), [
             (tr("Als Text bearbeiten"), lambda: window.edit_settings(False), "expert")]))
-        frame, language = card(tr("Sprache"), tr("Gilt ab dem nächsten Start."))
+        frame, language = card("Sprache · Language", tr("Gilt ab dem nächsten Start."))
         left.addWidget(frame)
         self.language = QComboBox()
         for code, title in i18n.LANGUAGES.items():

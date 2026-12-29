@@ -2,6 +2,7 @@
 
 ## GRBL 1.1, grblHAL, FluidNC
 
+- Ebenso Grbl_ESP32 (1.3a), µCNC und GRBL-Mega. Sie sprechen dasselbe Protokoll, sind aber noch nicht ausprobiert.
 - USB: Anschluss leer lassen, wenn nur eine Steuerung angeschlossen ist. Baudrate meist 115200.
 - Netzwerk: als Anschluss `192.168.0.20:23` oder `tcp://fluidnc.local` eintragen.
 - Erwartet werden G21, G90 und G54 nach dem Einschalten und keine aktive G92-Verschiebung.

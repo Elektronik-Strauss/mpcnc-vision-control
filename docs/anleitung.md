@@ -10,7 +10,7 @@
 
 **Kamera zur Spindel** misst, wo die Kamera neben dem Fräser sitzt.
 
-1. Ein Kreuz drucken („Kreuze drucken“) und auf den Tisch kleben.
+1. Ein Kreuz drucken ([Vorlage](vorlagen/de/Plattenkreuze-A-B-C-D.pdf)) und auf den Tisch kleben.
 2. Fräserspitze genau über die Kreuzmitte fahren.
 3. Z hochfahren, bis das Kreuz scharf ist, und die Kamera ungefähr darüber stellen.
 4. „Einlernen“ drücken. Die Maschine fährt elf Positionen um das Kreuz.
@@ -29,6 +29,8 @@ Eine Platte ist das, worauf das Werkstück liegt, oder das Werkstück selbst.
 4. Liegt der Nullpunkt deines CAM-Programms nicht auf Kreuz A: Fräser dorthin fahren, „Nullpunkt hier“.
 5. Mit „Datei wählen“ das G-Code-Programm zuordnen.
 
+„Platte fotografieren“ fährt die Platte ab. Das Foto liegt danach hinter der Zeichnung und hinter der Vorschau im Sender.
+
 Die Platte so einlernen, wie die Maschine genau arbeitet. Diese Messung ist später der Maßstab.
 
 ## 4. Fräsen
@@ -37,6 +39,8 @@ Die Platte so einlernen, wie die Maschine genau arbeitet. Diese Messung ist spä
 2. **Z antasten:** Tastplatte auf das Werkstück, Klemme an den Fräser.
 3. **Ausrichten:** Die App schreibt `…-ausgerichtet-….nc` und setzt den Nullpunkt.
 4. Seite **Sender**: Spindel einschalten, Enter halten.
+
+Im Livebild siehst du nach dem Nullen, wo das Programm fräsen wird. Mit „Programm einblenden“ schaltest du das ab.
 
 Ein weiteres Programm auf derselben Platte: „Weiteres Programm …“, ohne neu zu nullen.
 
@@ -50,10 +54,38 @@ Ein weiteres Programm auf derselben Platte: „Weiteres Programm …“, ohne ne
 
 Fährst du ohne Kamera, geht der Sender auch allein: „Andere Datei …“, mit „X = 0“, „Y = 0“, „Z = 0“ nullen, starten.
 
+### Werkzeugwechsel
+
+Steht im Programm ein M6, fräst die App alles mit dem ersten Fräser und hält dann an:
+
+1. Fräser frei fahren und wechseln. X und Y nicht neu nullen.
+2. Z an derselben Stelle nullen wie vorher, Tastplatte wegnehmen.
+3. Enter halten. Die Maschine fährt hoch, über die letzte Stelle und fräst weiter.
+
+### Höhe ausgleichen
+
+Für Gravuren, Platinen und krumme Platten. Unter **Einstellungen** einschalten, dann auf der Seite **Sender**:
+
+1. X, Y und Z nullen.
+2. „Raster abtasten“. Die Maschine tastet Punkte über dem Programm ab.
+3. Starten. Z folgt der Oberfläche.
+
+Mit einer losen Tastplatte „An jedem Punkt warten“ ankreuzen und sie an jedem Punkt unter den Fräser legen. Ohne den
+Haken muss die ganze Oberfläche leiten, etwa eine Platine, oder ein Taster am Fräser sitzen.
+
+### Eigene Fenster
+
+Mit ⧉ ziehst du Bereiche wie Maschine, Livebild oder Vorschau als Fenster heraus, zum Beispiel auf einen zweiten
+Bildschirm. Schließen holt sie zurück.
+
 ## Was ein Programm erfüllen muss
 
-- G-Code für eine 3-Achs-Fräse, in Millimetern (G21), Nullpunkt G54.
-- Ein Werkzeug je Datei. Werkzeugwechsel (M6) lehnt die App ab.
+- Textdatei mit G-Code: `.nc`, `.gcode`, `.gc`, `.g`, `.ngc`, `.tap`, `.cnc` oder `.txt`. Kein DXF, SVG oder STL.
+- 3 Achsen, Nullpunkt G54, absolute Koordinaten (G90). Millimeter (G21), Zoll (G20) wird umgerechnet.
+- Nullpunkt im CAM dort, wo du ihn beim Einlernen der Platte festlegst. Z0 ist die Oberfläche des Werkstücks.
+- Nicht erlaubt: G28, G30, G53, G92, G55 bis G59, Bohrzyklen (G81 bis G89), Unterprogramme.
+- Am einfachsten im CAM den Postprozessor **GRBL** wählen. In Fusion dazu „Safe Retracts“ auf „Clearance Height“ stellen.
+- Mehrere Werkzeuge: M6 mit Werkzeugnummer. Steht der Name als Kommentar dabei, zeigt ihn die App an.
 - Bei Kreuz D oder ausgeglichener Schiefe werden Bögen in kurze Geraden zerlegt.
 
 ## Funktionen
@@ -68,10 +100,13 @@ Unter **Einstellungen** ein- und ausschaltbar:
 | Endschalter als Bezug | findet Schrittverluste, holt X0/Y0 nach einem Neustart zurück |
 | Viertes Kreuz D | gleicht Streckung und Schiefe der Platte aus |
 | QR-Etiketten | erkennt Platten am Etikett |
-| Höhe messen | Neigung der Oberfläche prüfen |
+| Höhe messen | Neigung der Oberfläche von Hand prüfen |
+| Höhe ausgleichen | tastet ein Raster ab, das Programm folgt der Oberfläche |
 | Expertenfunktionen | Einzelschritte, Einstellungen als Text |
 
 Starttaster und Endschalter gehen nur mit GRBL, grblHAL und FluidNC.
+
+Ebenfalls in den Einstellungen: die Sprache und der „Sparmodus für langsame Rechner“.
 
 ## Wenn etwas nicht klappt
 
@@ -80,6 +115,7 @@ Starttaster und Endschalter gehen nur mit GRBL, grblHAL und FluidNC.
 | Anschluss lässt sich nicht öffnen | Anderes Programm trennen, das mit der Steuerung verbunden ist. Linux: Gruppe `dialout`. |
 | Kreuz wird nicht erkannt | Schärfe, Schatten und Spiegelung prüfen. Mattes Papier. Im Bild auf die Kreuzmitte klicken. |
 | „Kreuzmitte springt“ | Kamerahalter festziehen, „Ruhezeit nach dem Fahren“ erhöhen. |
+| Bild ruckelt | „Sparmodus für langsame Rechner“ einschalten, kleinere Auflösung wählen. |
 | Nullung wird abgelehnt | Richtige Platte? Kreuze sauber? Noch einmal nullen, sonst neu einlernen. |
 | Nullpunkt nach Neustart falsch | Immer neu nullen: Die Steuerung kennt ihre Position dann nicht mehr. |
 

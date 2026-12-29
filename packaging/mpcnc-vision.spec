@@ -27,4 +27,5 @@ if sys.platform == "darwin":
                  version=VERSION, info_plist={
                      "NSCameraUsageDescription": "Die Kamera an der Fräse misst die Lage des Werkstücks.",
                      "NSLocalNetworkUsageDescription": "Für Steuerungen, die über das Netzwerk verbunden sind.",
-                     "NSHighResolutionCapable": True, "CFBundleDevelopmentRegion": "de"})
+                     "NSHighResolutionCapable": True, "CFBundleDevelopmentRegion": "de",
+                     "CFBundleLocalizations": ["de", "en"]})

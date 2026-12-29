@@ -1,8 +1,20 @@
 # Änderungen
 
-## 0.20.0
+## 0.21.0
 
-Erste öffentliche Version.
+- **Werkzeugwechsel:** Die App fräst alles mit einem Fräser, hält bei M6 an und macht nach dem Nullen von Z weiter.
+- **Höhe ausgleichen:** tastet die Oberfläche in einem Raster ab, das Programm folgt ihr. In den Einstellungen einschalten.
+- **Programm im Livebild:** zeigt vor dem Fräsen, wo es liegt.
+- **Foto der Platte:** Die Kamera fährt die Platte ab, das Bild liegt hinter Plattenansicht und Vorschau.
+- **Eigene Fenster:** Maschine, Livebild, Vorschau und andere Bereiche herausziehen, auch auf einen zweiten Bildschirm.
+- **Englische Oberfläche:** Der Installer fragt nach der Sprache, ändern geht in den Einstellungen.
+- Hilfetexte sehen überall gleich aus und öffnen sich auch beim Klick auf das Fragezeichen.
+- Sparmodus für langsame Rechner.
+- Grbl_ESP32 wird erkannt. Programme in Zoll werden umgerechnet.
+- Druckvorlagen liegen im Ordner `docs/vorlagen`.
+- Für Windows gibt es nur noch die Setup-Datei.
+
+## 0.20.0
 
 - Steuerungen: GRBL 1.1, grblHAL, FluidNC und Marlin, über USB und Netzwerk.
 - Funktionen einzeln ein- und ausschaltbar, Einrichtung beim ersten Start.
