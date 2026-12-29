@@ -24,18 +24,29 @@ LOG = logging.getLogger("sender")
 MAX_LINE = 79             # line buffer of GRBL
 G_OK = {"G0", "G1", "G2", "G3", "G4", "G17", "G21", "G40", "G49", "G54", "G61", "G80", "G90", "G91", "G94"}
 M_OK = {"M0", "M1", "M2", "M3", "M4", "M5", "M8", "M9", "M30"}
+MOVES = {"G0", "G1", "G2", "G3"}
 LETTERS = set("FGIJKLMNPRSTXYZ")
+
+
+class ToolChange:
+    """Stop in the program (M6). ``index`` is the first line after it, ``place`` where the program stands."""
+
+    def __init__(self, index, tool, place, restore):
+        self.index, self.tool, self.place, self.restore = index, tool, place, restore
 
 
 class SenderJob:
     """A checked program, ready to stream: cleaned lines, time estimate per line and preview path."""
 
-    def __init__(self, path, rapid=2400.0):
+    def __init__(self, path, rapid=2400.0, surface=None):
+        """``surface(x, y)``: measured height that is added to every Z."""
         self.path = Path(path)
         stat = self.path.stat()
         self.stamp = (stat.st_mtime_ns, stat.st_size)
         try:
             program = Program(self.path)
+            if surface is not None:
+                program = program.leveled(surface)
         except (ProgramError, UnicodeDecodeError) as error:
             raise ValueError(f"CNC-Programm nicht verwendbar: {error}") from error
         self.program = program
@@ -47,6 +58,8 @@ class SenderJob:
         self.seconds = []       # estimated time per sent line
         self.path_points = []   # (index of the sent line, rapid?, x, y, z)
         self.moves_xy_first = False
+        self.changes = []       # tool changes after the first cut
+        self.tool = ""          # tool the program starts with, if it names one
         self._prepare(rapid)
         if not self.lines:
             raise ValueError("Programm enthält keine Befehle")
@@ -60,11 +73,40 @@ class SenderJob:
             return True
         return (stat.st_mtime_ns, stat.st_size) != self.stamp
 
+    def resume_lines(self, change, work):
+        """Way back to where the program stopped for ``change``: first up, then over the place, then down."""
+        top = max(self.summary["MAX Z"], change.place[2])
+        lines = [f"G0Z{top:.4f}"] if work[2] < top else []
+        x, y, z = change.place
+        return lines + change.restore + [f"G0X{x:.4f}Y{y:.4f}", f"G0Z{z:.4f}"]
+
+    def _tool_change(self, raw, words, state, refuse):
+        """M6, or M0 right after a new tool number. Returns the words left on the line."""
+        name = " ".join(re.findall(r"[(;]\s*([^();]+)", raw)).strip()
+        tool = f"T{state['tool']}" if state["tool"] else ""
+        tool = " · ".join(text for text in (tool, name) if text)
+        state["changed"] = state["tool"]
+        if not state["cut"]:
+            self.tool = tool
+            return
+        if not state["absolute"]:
+            refuse("Werkzeugwechsel (M6) nur mit G90")
+        if state["place"][2] <= 0:
+            refuse("Werkzeugwechsel (M6), während der Fräser im Material steht")
+        restore = [f"F{state['feed']:g}"] if state["feed"] else []
+        if state["spindle"]:
+            restore.append(state["spindle"] + (f"S{state['speed']:g}" if state["speed"] else ""))
+        elif state["speed"]:
+            restore.append(f"S{state['speed']:g}")
+        self.changes.append(ToolChange(len(self.lines), tool, tuple(state["place"]), restore))
+        state["fresh"] = True
+
     def _prepare(self, rapid):
-        state = {"number": 0, "feed": None, "ended": False, "first": None}
+        state = {"number": 0, "feed": None, "ended": False, "first": None, "tool": 0, "changed": 0, "cut": False,
+                 "absolute": True, "place": None, "spindle": "", "speed": 0.0, "fresh": False}
 
         def refuse(text):
-            raise ValueError(f"Zeile {state['number']}: {text}")
+            raise ValueError(f"Zeile {self.program.numbers[state['number'] - 1]}: {text}")
 
         def emit(raw, block):
             state["number"] += 1
@@ -72,18 +114,39 @@ class SenderJob:
             words = [(l, v) for l, v in parse_line(raw, number) if l != "N"]
             if not words or state["ended"]:
                 return
+            codes = {f"{letter}{float(value):g}" for letter, value in words}
+            tools = [int(float(value)) for letter, value in words if letter == "T"]
+            state["tool"] = tools[-1] if tools else state["tool"]
+            if "M6" in codes or ("M0" in codes and state["tool"] != state["changed"]):
+                if block is not None:
+                    refuse("Werkzeugwechsel (M6) und Fahrt in einer Zeile")
+                self._tool_change(raw, words, state, refuse)
+                words = [(l, v) for l, v in words if f"{l}{float(v):g}" not in ("M6", "M0")]
+            words = [(l, v) for l, v in words if l != "T"]
+            if not words:
+                return
             for letter, value in words:
                 code = f"{letter}{float(value):g}"
                 if letter not in LETTERS:
                     refuse(f"{letter}{value} wird nicht unterstützt")
-                if code == "M6":
-                    refuse("Werkzeugwechsel (M6). Bitte im CAM je Werkzeug eine eigene Datei ausgeben.")
                 if (letter == "G" and code not in G_OK) or (letter == "M" and code not in M_OK):
                     refuse(f"{code} wird nicht unterstützt")
                 if letter == "F":
                     state["feed"] = float(value)
                 if code in ("M2", "M30"):
                     state["ended"] = True
+                if letter == "S":
+                    state["speed"] = float(value)
+                if code in ("M3", "M4", "M5"):
+                    state["spindle"] = "" if code == "M5" else code
+                if code in ("G90", "G91"):
+                    state["absolute"] = code == "G90"
+            if block is not None:
+                if state["fresh"] and not any(l == "G" and f"G{float(v):g}" in MOVES for l, v in words):
+                    words = [("G", block["motion"][1:]), *words]     # the way back has left G0 active
+                state["fresh"] = False
+                state["place"] = block["end"]
+                state["cut"] = state["cut"] or (block["motion"] != "G0" and all(block["known"]))
             text = "".join(f"{letter}{value}" for letter, value in words)
             if len(text) > MAX_LINE:
                 refuse("Zeile zu lang")
@@ -95,7 +158,7 @@ class SenderJob:
                 seconds = self._move(block, len(self.lines), state, rapid, refuse)
             self.lines.append(text)
             self.blocks.append((words, block))
-            self.numbers.append(number)
+            self.numbers.append(self.program.numbers[number - 1])
             self.seconds.append(seconds)
 
         try:
@@ -192,6 +255,10 @@ class Sender:
         self.started = None
         self.seconds = 0.0         # run time of the last or current program
         self._go = threading.Event()
+        self.first = self.last = 0 # lines of the program that run now: up to the next tool change or the end
+        self.lead = []             # lines sent before them
+        self.change = None         # tool change the program waits for
+        self.change_at = None      # (client, work zero X/Y) at that moment
         self.stream = None         # how the running program is sent
         self._close = threading.Event()
         self.button = StartButton()
@@ -211,14 +278,45 @@ class Sender:
     def stopping(self):
         return self.running and self.stream.stopping
 
-    def start(self, client, job):
+    @property
+    def goal(self):
+        """Work position at the end of the lines that run now."""
+        return self.change.place if self.change else self.job.end
+
+    def waiting(self):
+        """The tool change the program waits for. Ends when the X/Y zero is no longer the same."""
+        if self.change is None or self.running:
+            return None
+        client, zero = self.change_at
+        if (client is not self.client or client.abort.is_set() or not {"X", "Y"} <= client.zeroed
+                or math.dist(zero, client.wco[:2]) > 0.002):
+            self.change = None
+        return self.change
+
+    def give_up(self):
+        """Do not go on after the tool change."""
+        if not self.running:
+            self.change = None
+
+    def start(self, client, job, resume=False):
+        """Run ``job`` up to the next tool change, or go on after one."""
         if self.running:
             raise ValueError("Es läuft schon ein Programm")
         if not client.armed or client.abort.is_set():
             raise LinkError("Schreib- und Fahrfreigabe fehlt")
+        change = self.waiting() if resume else None
+        if resume and (change is None or job is not self.job):
+            raise ValueError("Kein Werkzeugwechsel offen")
         self.client, self.job = client, job
-        self.sent = self.done = 0
-        self.fraction, self.seconds, self.started = 0.0, 0.0, time.monotonic()
+        self.first = change.index if change else 0
+        self.resumed = change
+        self.change = next((item for item in job.changes if item.index >= self.first and item is not change), None)
+        self.last = self.change.index if self.change else len(job.lines)
+        self.sent = self.done = self.first
+        before = sum(job.seconds[:self.first])
+        self.fraction = before / (job.total_seconds or 1.0)
+        self.seconds = self.seconds if change else 0.0
+        self.started = time.monotonic() - self.seconds
         self.stream = client.make_stream(self)
         client.running = True
         self._go.set()
@@ -286,6 +384,11 @@ class Sender:
             with client.lock:
                 client.moving = True       # STOPP then halts the machine
                 try:
+                    self.lead = []
+                    if self.resumed:
+                        _, machine = client.status()
+                        work = [m - o for m, o in zip(machine, client.wco)]
+                        self.lead = self.job.resume_lines(self.resumed, work)
                     kind, text, lost = self.stream.run()
                 except Exception:
                     client.stop()          # halt while the port still answers
@@ -299,6 +402,13 @@ class Sender:
             text = f"Verbindung unterbrochen: {error}"
         if kind == "failed" and lost:
             client.stop()
+        if kind == "done" and self.change:
+            kind = "change"
+            text = "Werkzeugwechsel" + (f": {self.change.tool}" if self.change.tool else "")
+            client.zeroed.discard("Z")          # the next tool has another length
+            self.change_at = (client, tuple(client.wco[:2]))
+        else:
+            self.change = None
         if lost:
             client.zeroed.clear()
         self.seconds = time.monotonic() - self.started

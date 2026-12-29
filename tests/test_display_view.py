@@ -35,7 +35,7 @@ def test_shown_pixels_match_the_mapping(rotation, mirror):
 
 def test_view_setting_does_not_change_measurement_signature():
     old = {key: value for key, value in DEFAULT_CAMERA.items()
-           if key not in ("display_rotation", "display_mirror")} | {"device_name": "USB Camera"}
+           if key not in ("display_rotation", "display_mirror", "eco", "overlay")} | {"device_name": "USB Camera"}
     for rotation, mirror in CASES:
         new = camera_settings(old | {"display_rotation": rotation, "display_mirror": mirror})
         assert measurement_camera(new) == old

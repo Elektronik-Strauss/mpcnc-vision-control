@@ -1,4 +1,4 @@
-"""GRBL 1.1 and compatible firmwares (grblHAL, FluidNC) over USB serial or network.
+"""GRBL 1.1 and compatible firmwares (grblHAL, FluidNC, Grbl_ESP32, µCNC) over USB serial or network.
 
 Read-back is the rule: every motion and every offset change is confirmed from the status report before the
 call returns. Machine coordinates are MPos. Without homing MPos is zero wherever the controller was powered
@@ -84,10 +84,11 @@ def firmware_version(info):
     if "FluidNC" in text:
         number = re.search(r"FluidNC\s+v?([\w.]+)", text)
         return "FluidNC", number.group(1) if number else "?"
-    number = re.match(r"(1\.1[a-z]?)(?:[.:]|$)", text)
+    number = re.match(r"(1\.[13][a-z]?)(?:[.:]|$)", text)       # 1.3a: Grbl_ESP32, same protocol
     if not number:
         return None
-    return ("grblHAL" if re.search(r"FIRMWARE:\s*grblHAL", info, re.I) else "GRBL"), number.group(1)
+    return ("grblHAL" if re.search(r"FIRMWARE:\s*grblHAL", info, re.I) else
+            "Grbl_ESP32" if number.group(1).startswith("1.3") else "GRBL"), number.group(1)
 
 
 class Grbl(Controller):

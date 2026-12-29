@@ -9,6 +9,11 @@ from test_sender_ui import window  # noqa: F401
 
 class Run:
     labels, notes, scale_error, height_change = "ABC", [], 0.0, None
+    z, plane, intrinsics = 35.0, {"matrix": np.eye(3).tolist()}, None
+
+    @staticmethod
+    def scale():
+        return 1.0
 
     def __init__(self, points, problem=None):
         self.readings = {l: CrossReading(tuple(p), tuple(p)) for l, p in zip("ABC", points)}

@@ -50,8 +50,12 @@ QTabBar::tab { background: #e2ebee; color: #172936; padding: 6px 12px; }
 QTabBar::tab:selected { background: white; color: #134445; font-weight: bold; }
 QScrollArea#pagescroll { background: transparent; border: none; }
 QScrollArea#pagescroll > QWidget > QWidget#page { background: transparent; }
-QLabel#info { color: white; background: #7f9aa4; border-radius: 8px; font-size: 11px; font-weight: bold; }
-QLabel#info:hover { background: #146865; }
+QToolButton#info { color: white; background: #7f9aa4; border: none; border-radius: 9px; padding: 0;
+                   font-size: 11px; font-weight: bold; }
+QToolButton#info:hover { background: #146865; }
+QToolButton#detach { background: transparent; border: none; color: #7f9aa4; font-size: 15px; padding: 0 2px; }
+QToolButton#detach:hover { color: #146865; }
+QWidget#floating { background: #eef2f4; }
 QToolTip { background: #fffbe6; color: #172936; border: 1px solid #9db5bf; padding: 4px; }
 QMessageBox, QInputDialog, QFileDialog, QProgressDialog { background: #eef2f4; }
 QMessageBox QLabel, QInputDialog QLabel, QProgressDialog QLabel { color: #172936; background: transparent; }
@@ -145,9 +149,12 @@ def apply_light_theme(app):
         app.styleHints().setColorScheme(Qt.ColorScheme.Light)  # Qt ≥ 6.8: do not follow the dark mode of the system
     except (AttributeError, TypeError):
         pass
+    from .widgets import TipFilter
     app.setStyle("Fusion")
     app.setPalette(light_palette())
     app.setStyleSheet(CSS)
     app._wheel_guard = WheelGuard(app)
     app.installEventFilter(app._wheel_guard)
+    app._tips = TipFilter(app)
+    app.installEventFilter(app._tips)
     app.setProperty("mpcncTheme", True)

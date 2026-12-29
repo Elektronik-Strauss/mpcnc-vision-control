@@ -11,6 +11,8 @@ FEATURES = {
     "cross_d": ("Viertes Kreuz D", "Misst auch Streckung und Schiefe der Platte und rechnet sie ins Programm ein.", False),
     "labels": ("QR-Etiketten", "Platten am gedruckten Etikett erkennen und einmessen.", False),
     "height_map": ("Höhe messen", "Oberfläche an mehreren Punkten von Hand antasten und Neigung prüfen.", False),
+    "surface": ("Höhe ausgleichen", "Tastet ein Raster ab, das Programm folgt dann der Oberfläche. Für Gravuren, "
+                "Platinen und krumme Platten.", False),
     "expert": ("Expertenfunktionen", "Einzelschritte, Kalibrierung aus Dateien, Einstellungen als Text.", False),
 }
 

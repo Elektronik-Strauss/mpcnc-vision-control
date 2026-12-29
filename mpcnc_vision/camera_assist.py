@@ -348,6 +348,7 @@ class PlateWindow(CameraWindow):
             self.restart()
             self.say(problem, "error")
             return
+        self.window.remember_camera(self.plate)
         if self.mode == "null":
             try:
                 self.result = relative_measurement(self.carrier, points, Measurement)
@@ -388,6 +389,7 @@ class PlateWindow(CameraWindow):
                      + " ".join(self.plate.notes), "ok")
             self.set_buttons([("Fertig", self.close, True),
                               ("Kontrolle: Fräser über Kreuz A fahren", self.tip_over_a, False),
+                              ("Platte fotografieren", self.photograph, False),
                               ("Nochmal nullen", self.restart, False)])
         else:
             points = [np.asarray(p) for p in self.result]
@@ -425,6 +427,9 @@ class PlateWindow(CameraWindow):
         self.window.set_plate_pose(updated.id, np.eye(2), np.zeros(2))
         self.window.status(f"Platte {updated.name} eingelernt.")
         self.close()
+
+    def photograph(self):
+        self.window.guard(self.window.photograph_plate)
 
     def tip_over_a(self):
         self.window.link_required(armed=True)

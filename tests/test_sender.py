@@ -230,7 +230,7 @@ def test_check_zero_lifts_first(rig):
 
 
 @pytest.mark.parametrize("line, words", [
-    ("M6 T2", "Werkzeugwechsel"), ("G64", "G64"), ("M7", "M7"), ("G38.2 Z-5", "Antastfahrt|G38.2"),
+    ("M6 T2", "im Material"), ("G96", "G96"), ("M7", "M7"), ("G38.2 Z-5", "Antastfahrt|G38.2"),
     ("G2 X10 Y0 I3 J0", "Bogen"), ("G93", "G93")])
 def test_unsuitable_programs_are_refused_before_the_start(tmp_path, line, words):
     with pytest.raises(ValueError, match=words):

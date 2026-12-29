@@ -58,6 +58,7 @@ class Camera:
         self.actual = {}
         self.plane = None
         self.sim_position = lambda: (100, 100)
+        self.busy = False           # power saving: a program runs, the picture is hardly needed
         self.thread = threading.Thread(target=self._serve, daemon=True)
 
     def start(self):
@@ -117,6 +118,10 @@ class Camera:
                     self.condition.notify_all()
                 if self.simulation:
                     self.stop_event.wait(1/cfg["fps"])
+                elif cfg.get("eco"):
+                    pause = time.monotonic() + (0.9 if self.busy else 0.2)
+                    while time.monotonic() < pause and not self.stop_event.is_set():
+                        capture.grab()      # keeps the picture fresh without decoding it
         except Exception as error:
             with self.condition:
                 self.error = str(error)

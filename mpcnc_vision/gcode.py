@@ -13,7 +13,7 @@ WORD = re.compile(r"([A-Z])\s*([+-]?(?:\d+\.?\d*|\.\d+))")
 COMMENT = re.compile(r"\([^)]*\)|;.*$")
 # G-codes that bypass the work coordinate system, change it, or are not rotation-safe.
 REFUSED = {"G10": "Koordinatensystem ändern", "G18": "Bogenebene XZ", "G19": "Bogenebene YZ",
-           "G20": "Zoll", "G28": "Referenzposition", "G30": "Referenzposition",
+           "G28": "Referenzposition", "G30": "Referenzposition",
            "G43.1": "Werkzeuglänge", "G53": "Maschinenkoordinaten", "G55": "Koordinatensystem",
            "G56": "Koordinatensystem", "G57": "Koordinatensystem", "G58": "Koordinatensystem",
            "G59": "Koordinatensystem", "G92": "Koordinatenverschiebung", "G91.1": "inkrementelle Bogenmitten"}
@@ -29,6 +29,55 @@ def _code(letter, value):
     if letter in "GM":
         return f"{letter}{number:g}"
     return None
+
+
+CHANGE = re.compile(r"M0*6(?!\d)", re.I)
+INCH, LENGTHS = 25.4, "XYZIJKRF"
+IGNORED = {"G43", "G49", "G64"}   # tool length and path blending: Z is probed again for every tool
+
+
+def _plain(raw):
+    """Line without comment. Tool changes keep theirs: it often names the tool."""
+    return raw.rstrip() if CHANGE.search(COMMENT.sub("", raw)) else COMMENT.sub("", raw).rstrip()
+
+
+def read_lines(path):
+    """Text of a G-code file. Many CAM programs write umlauts in comments in the Windows encoding."""
+    data = Path(path).read_bytes()
+    try:
+        return data.decode("utf-8-sig").splitlines()
+    except UnicodeDecodeError:
+        return data.decode("cp1252", errors="replace").splitlines()
+
+
+def cleaned(lines):
+    """The same program in millimetres and without words that mean nothing here (O numbers, G43, G64)."""
+    out, inch = [], False
+    for number, raw in enumerate(lines, 1):
+        text = COMMENT.sub("", raw).strip().upper()
+        if re.fullmatch(r"O\d+", text):
+            out.append("")
+            continue
+        words = parse_line(raw, number)
+        codes = [_code(letter, value) for letter, value in words]
+        inch = True if "G20" in codes else False if "G21" in codes else inch
+        dropped = IGNORED & set(codes)
+        if not inch and not dropped:
+            out.append(raw)
+            continue
+        parts = []
+        for letter, value in words:
+            code = _code(letter, value)
+            if code in IGNORED or (letter in "HP" and dropped):
+                continue
+            if code == "G20":
+                parts.append("G21")
+            elif inch and letter in LENGTHS:
+                parts.append(f"{letter}{float(value) * INCH:.4f}")
+            else:
+                parts.append(f"{letter}{value}")
+        out.append("".join(parts) + "".join(re.findall(r"\([^)]*\)", raw) if CHANGE.search(text) else []))
+    return out
 
 
 def parse_line(raw, number):
@@ -50,11 +99,12 @@ def parse_line(raw, number):
 class Program:
     """Parsed G-code with absolute XYZ end points of every motion block."""
 
-    def __init__(self, path):
+    def __init__(self, path, lines=None, numbers=None):
         self.path = Path(path).resolve(strict=True)
         if not self.path.is_file():
             raise ProgramError("CNC-Programmdatei nicht gefunden")
-        self.lines = self.path.read_text(encoding="utf-8-sig", errors="strict").splitlines()
+        self.lines = cleaned(read_lines(self.path)) if lines is None else lines
+        self.numbers = numbers or list(range(1, len(self.lines) + 1))     # line numbers in the file
         self.points = []
         self._walk()
         if not self.points:
@@ -100,6 +150,47 @@ class Program:
                 emit(raw, dict(words=words, absolute=absolute, start=start, end=list(position),
                                axis_words=axis_words, arc=arc, motion=motion, known=list(known)))
 
+    def leveled(self, surface, longest=5.0):
+        """The same program with ``surface(x, y)`` added to every Z. Long moves are split, arcs become lines."""
+        out, numbers = [], []
+
+        def add(text):
+            out.append(text)
+            numbers.append(state["number"])
+
+        state = {"number": 0}
+
+        def emit(raw, block):
+            state["number"] += 1
+            if block is None:
+                add(_plain(raw))
+                return
+            if not block["absolute"]:
+                raise ProgramError("Programm verwendet G91 (inkrementell). Höhenausgleich nur mit G90-Programmen.")
+            motion, start, end = block["motion"], block["start"], block["end"]
+            rest = "".join(f"{l}{v}" for l, v in block["words"]
+                           if l not in "XYZIJKR" and not (l == "G" and _code(l, v) in MOTION))
+            if motion not in ("G0", "G1", "G2", "G3"):
+                raise ProgramError("Antastfahrt im Programm wird nicht unterstützt")
+            if not all(block["known"]):          # before the first full position: nothing to correct yet
+                add(rest + motion + "".join(f"{a}{v:.4f}" for a, v in block["axis_words"].items()))
+                return
+            if motion in ("G2", "G3"):
+                points = arc_points(start, end, arc_centre(start, end, block["words"], motion == "G2"), motion == "G2")
+                motion = "G1"
+            else:
+                count = max(1, math.ceil(math.dist(start[:2], end[:2]) / longest))
+                if not state.get("placed"):      # where this move starts is only known from here on
+                    count = 1
+                points = [tuple(a + (b - a) * i / count for a, b in zip(start, end)) for i in range(1, count + 1)]
+            state["placed"] = True
+            for x, y, z in points:
+                add(f"{rest}{motion}X{x:.4f}Y{y:.4f}Z{z + surface(x, y):.4f}")
+                rest = ""
+
+        self._walk(emit)
+        return Program(self.path, out, [self.numbers[n - 1] for n in numbers])
+
     def summary(self):
         """First point, extent and bounds."""
         result = {f"{axis}1": self.points[0][index] for index, axis in enumerate(AXES)}
@@ -121,7 +212,7 @@ class Program:
 
         def emit(raw, block):
             if block is None:
-                out.append(COMMENT.sub("", raw).rstrip() if raw.strip() else "")
+                out.append(_plain(raw))
                 return
             parts = []
             xy_done = ij_done = False
@@ -214,7 +305,7 @@ def _transformed(self, linear, target):
 
     def emit(raw, block):
         if block is None:
-            out.append(COMMENT.sub("", raw).rstrip() if raw.strip() else "")
+            out.append(_plain(raw))
             return
         if not block["absolute"]:
             raise ProgramError("Programm verwendet G91 (inkrementell). Verzerrungsausgleich nur mit G90-Programmen.")

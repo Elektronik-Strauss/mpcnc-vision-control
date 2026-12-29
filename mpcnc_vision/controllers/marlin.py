@@ -7,13 +7,14 @@ Therefore the app waits out the expected travel time itself and sends M400 only 
 Work zero is a G92 offset kept by Marlin; the machine position is M114 plus the offset known here. After a
 restart both are gone, so nothing counts as zeroed after connecting.
 """
+from itertools import chain
 import logging
 import math
 import re
 import threading
 import time
 
-from ..gcode import arc_centre, arc_points
+from ..gcode import arc_centre, arc_points, parse_line
 from .base import AXES, Controller, LinkError
 
 LOG = logging.getLogger("marlin")
@@ -359,6 +360,23 @@ def _moves(block, index, feed, rapid_xy, rapid_z, piece):
         last = point
 
 
+def way_back(lines, start, index, rapid_xy, rapid_z):
+    """Lines sent after a tool change (G0 with X/Y or Z, spindle on) as Marlin steps."""
+    place = list(start)
+    for line in lines:
+        values = {letter: float(value) for letter, value in parse_line(line, 0)}
+        if "G" not in values:
+            if "M" in values:
+                yield Step(f"M{values['M']:g}" + (f" {word('S', values['S'])}" if "S" in values else ""), None, 0.0,
+                           index)
+            continue
+        end = [values.get(axis, here) for axis, here in zip(AXES, place)]
+        rate = rapid_z if "Z" in values else rapid_xy
+        text = " ".join(["G0", *(word(axis, values[axis]) for axis in AXES if axis in values), word("F", rate)])
+        yield Step(text, tuple(end), math.dist(place, end) / rate * 60.0, index)
+        place = end
+
+
 class MarlinStream:
     """Sends a program line by line. Only about LEAD seconds are planned ahead: pause and end mean that
     nothing more is sent and the machine comes to rest by itself, so the position stays valid."""
@@ -408,10 +426,13 @@ class MarlinStream:
 
     def run(self):
         client, sender, job = self.client, self.sender, self.sender.job
-        total, elapsed, shown = job.total_seconds or 1.0, 0.0, 0.0
+        total, elapsed, shown = job.total_seconds or 1.0, sum(job.seconds[:sender.first]), 0.0
         for line in ("G21", "G90"):
             client.exchange(line)
-        for step in translate(job, client.rapid_xy, client.rapid_z):
+        start = [m - o for m, o in zip(client.planned, client.wco)]
+        for step in chain(way_back(sender.lead, start, sender.first, client.rapid_xy, client.rapid_z),
+                          (step for step in translate(job, client.rapid_xy, client.rapid_z)
+                           if sender.first <= step.index < sender.last)):
             self._check()
             if step.pause:
                 self.hold.set()
@@ -451,11 +472,12 @@ class MarlinStream:
         self._show("Idle")
         if self.stopping:
             return "stopped", "Programm abgebrochen. Position und Nullpunkt sind erhalten.", False
-        sender.done = sender.sent = len(job.lines)
+        sender.done = sender.sent = sender.last
         work = [m - o for m, o in zip(machine, client.wco)]
-        off = math.dist(work, job.end)
+        off = math.dist(work, sender.goal)
         if off > 0.05:
             return "failed", (f"Programmende passt nicht: Steuerung steht {off:.2f} mm neben dem letzten "
                               "Programmpunkt. Neu nullen."), True
-        sender.fraction = 1.0
+        if not sender.change:
+            sender.fraction = 1.0
         return "done", "Programm fertig", False

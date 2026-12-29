@@ -7,7 +7,7 @@ from .features import FEATURES
 from .widgets import info
 
 CONTROLLER_NAMES = {
-    "grbl": ("GRBL, grblHAL, FluidNC", "Arduino, ESP32 und andere Steuerungen mit GRBL 1.1."),
+    "grbl": ("GRBL, grblHAL, FluidNC", "Auch Grbl_ESP32, µCNC, GRBL-Mega und andere Steuerungen mit GRBL 1.1."),
     "marlin": ("Marlin", "3D-Drucker-Steuerungen mit Marlin 1.1.9 oder 2.x."),
 }
 BAUDS = (115200, 250000, 500000, 230400, 57600, 38400, 19200, 9600)

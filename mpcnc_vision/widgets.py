@@ -6,9 +6,9 @@ import weakref
 
 import cv2 as cv
 import numpy as np
-from PySide6.QtCore import QObject, QPointF, QRectF, QRunnable, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QImage, QPainter, QPen
-from PySide6.QtWidgets import QComboBox, QGridLayout, QLabel, QPushButton, QSpinBox, QWidget
+from PySide6.QtCore import QEvent, QLineF, QObject, QPoint, QPointF, QRectF, QRunnable, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QFontMetrics, QImage, QPainter, QPen
+from PySide6.QtWidgets import QComboBox, QGridLayout, QLabel, QPushButton, QSpinBox, QToolButton, QToolTip, QWidget
 
 LOG = logging.getLogger(__name__)
 
@@ -25,19 +25,52 @@ def note(text):
     return label
 
 
-def info(text):
-    """Small round "?" that shows ``text`` when the mouse is over it."""
-    label = QLabel("?")
-    label.setObjectName("info")
-    label.setFixedSize(16, 16)
-    label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-    label.setToolTip(tooltip(text))
-    return label
+TIP_WIDTH = 320          # px, widest tooltip
 
 
 def tooltip(text):
-    """Rich text, so that long tooltips wrap."""
-    return f"<p>{html.escape(text)}</p>".replace("\n", "<br>") if text else ""
+    """The one look of all tooltips: short ones in one line, longer ones wrapped at the same width."""
+    if not text or text.startswith("<"):
+        return text
+    lines = text.split("\n")
+    body = "<br>".join(html.escape(line) for line in lines)
+    if max(QFontMetrics(QToolTip.font()).horizontalAdvance(line) for line in lines) <= TIP_WIDTH:
+        return f"<p style='white-space:pre; margin:0'>{body}</p>"
+    return f"<table width='{TIP_WIDTH}' cellspacing='0' cellpadding='0'><tr><td>{body}</td></tr></table>"
+
+
+def show_tip(widget, text=None):
+    """Below the widget, so the mouse never covers it."""
+    text = tooltip(text or widget.toolTip())
+    if text:
+        QToolTip.showText(widget.mapToGlobal(QPoint(0, widget.height() + 4)), text, widget)
+
+
+class TipFilter(QObject):
+    """Shows every tooltip of the app through ``show_tip``, so that all look the same."""
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.Type.ToolTip and isinstance(obj, QWidget) and obj.toolTip():
+            show_tip(obj)
+            return True
+        return False
+
+
+class info(QToolButton):
+    """Small round "?": the same explanation when the mouse is over it and when it is pressed."""
+
+    def __init__(self, text):
+        super().__init__()
+        self.setText("?")
+        self.setObjectName("info")
+        self.setFixedSize(18, 18)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setToolTip(text)
+        self.clicked.connect(lambda: show_tip(self))
+
+    def enterEvent(self, event):
+        show_tip(self)
+        super().enterEvent(event)
 
 
 class Signals(QObject):
@@ -129,6 +162,7 @@ class LiveImage(QWidget):
         self.frame = None      # last original frame, to redraw after the view setting changed
         self.target = QRectF()
         self.marks = []        # (x, y, colour) in original image pixels, e.g. a found cross
+        self.overlay = None    # program: array (n, 2, 2) of line pieces in original image pixels
         self.caption = ""      # short text in the top left corner
         self.big_crosshair = False
         if LiveImage.views is None:
@@ -174,6 +208,7 @@ class LiveImage(QWidget):
         h = self.image.height()*scale
         self.target = QRectF((self.width()-w)/2, (self.height()-h)/2, w, h)
         painter.drawImage(self.target, self.image)
+        self.draw_overlay(painter, scale)
         painter.setPen(QPen(QColor("#62e4cc"), 2 if self.big_crosshair else 1))
         x, y = self.target.center().toTuple()
         arm = 0.12 * min(w, h) if self.big_crosshair else 18
@@ -194,6 +229,17 @@ class LiveImage(QWidget):
             painter.fillRect(QRectF(self.target.left(), self.target.top(), self.target.width(), 26), QColor(0, 0, 0, 150))
             painter.drawText(QRectF(self.target.left() + 8, self.target.top(), self.target.width() - 16, 26),
                              Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, self.caption)
+
+    def draw_overlay(self, painter, scale):
+        if self.overlay is None or not len(self.overlay) or self.source is None:
+            return
+        u, v = to_display(self.overlay[..., 0], self.overlay[..., 1], *self.source, self.rotation, self.mirror)
+        u, v = self.target.left() + u * scale, self.target.top() + v * scale
+        painter.save()
+        painter.setClipRect(self.target)
+        painter.setPen(QPen(QColor("#ff4fd8"), 1.6))
+        painter.drawLines([QLineF(a, b, c, d) for a, b, c, d in np.stack((u[:, 0], v[:, 0], u[:, 1], v[:, 1]), 1).tolist()])
+        painter.restore()
 
     def mousePressEvent(self, event):
         point = event.position()

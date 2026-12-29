@@ -161,7 +161,7 @@ def test_gcode_rotation_keeps_geometry(tmp_path):
     assert lengths(turned.points) == pytest.approx(lengths(program.points), abs=1e-3)
 
 
-@pytest.mark.parametrize("line", ["G53 G0 X0", "G92 X0", "G28", "G20", "G10 L20 P1 X0", "G55", "G18"])
+@pytest.mark.parametrize("line", ["G53 G0 X0", "G92 X0", "G28", "G10 L20 P1 X0", "G55", "G18"])
 def test_gcode_refuses_unsafe_codes(line, tmp_path):
     source = tmp_path / "x.nc"
     source.write_text(f"G0 X1 Y1 Z1\n{line}\n", encoding="utf-8")

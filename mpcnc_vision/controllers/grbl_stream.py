@@ -72,14 +72,17 @@ class GrblStream:
     def run(self):
         client, sender = self.client, self.sender
         job, transport = sender.job, client.transport
-        lines = [PREPARE, *job.lines, PREPARE]
+        head = [PREPARE, *sender.lead]
+        tail = ["M5", "M9", PREPARE] if sender.change else [PREPARE]
+        lines = [*head, *job.lines[sender.first:sender.last], *tail]
+        ahead = len(head) - 1 - sender.first      # program line n is lines[n + ahead], counted from 1
         pending = deque()
         used = index = 0
         self.reports, self.expect_reset, self.heard = 0, False, time.monotonic()
         asked = 0.0
         idle_since = None
         total = job.total_seconds or 1.0
-        elapsed = 0.0
+        elapsed = sum(job.seconds[:sender.first])
         while True:
             if client.abort.is_set():
                 raise LinkError("STOPP gedrückt. Sitzung gesperrt, neu verbinden und neu nullen.")
@@ -92,7 +95,7 @@ class GrblStream:
                 pending.append((len(data), index))
                 used += len(data)
                 index += 1
-                sender.sent = index
+                sender.sent = min(max(index - 1 - ahead, sender.first), sender.last)
             now = time.monotonic()
             if now - asked >= STATUS_EVERY:
                 transport.write(b"?")
@@ -107,17 +110,18 @@ class GrblStream:
                     raise LinkError("Unerwartete Antwort der Steuerung")
                 size, number = pending.popleft()
                 used -= size
+                line_number = number - ahead
+                own = sender.first < line_number <= sender.last
                 if line != "ok":
                     code = line.partition(":")[2]
-                    where = (f"Zeile {job.numbers[number - 1]} „{lines[number]}“"
-                             if 0 < number <= len(job.lines) else f"„{lines[number]}“")
+                    where = f"Zeile {job.numbers[line_number - 1]} „{lines[number]}“" if own else f"„{lines[number]}“"
                     self.stopping = True
                     self._halt()
                     return "failed", (f"Steuerung lehnt {where} ab: {ERRORS.get(code, line)}. Programm angehalten, "
                                       "Position und Nullpunkt sind erhalten."), False
-                if 0 < number <= len(job.lines):
-                    sender.done = number
-                    elapsed += job.seconds[number - 1]
+                if own:
+                    sender.done = line_number
+                    elapsed += job.seconds[line_number - 1]
                     sender.fraction = min(1.0, elapsed / total)
                 idle_since = None
             elif line.startswith("<") and index == len(lines) and not pending:
@@ -126,9 +130,9 @@ class GrblStream:
                     continue
                 now = time.monotonic()
                 idle_since = idle_since or now
-                off = math.dist(self.sender.report["work"], job.end)
+                off = math.dist(self.sender.report["work"], sender.goal)
                 if off <= 0.05 and now - idle_since >= STATUS_EVERY:
-                    sender.fraction = 1.0
+                    sender.fraction = min(1.0, elapsed / total) if sender.change else 1.0
                     return "done", "Programm fertig", False
                 if now - idle_since > 1.0:
                     return "failed", (f"Programmende passt nicht: Steuerung steht {off:.2f} mm neben dem letzten "

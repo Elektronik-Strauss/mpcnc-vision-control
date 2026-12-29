@@ -2,7 +2,8 @@
 from dataclasses import replace
 import sys
 
-from PySide6.QtCore import QPointF, QRectF, Qt
+import numpy as np
+from PySide6.QtCore import QLineF, QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QFrame,
                                QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget,
@@ -11,7 +12,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout
 from .devices import BACKENDS
 from .setup_ui import FeatureForm, LinkForm
 from .store import LINK_RANGES, Carrier
-from .widgets import info, tooltip
+from .widgets import info
 
 
 def card(title, tip=None):
@@ -28,6 +29,7 @@ def card(title, tip=None):
     if tip:
         line.addWidget(info(tip))
     line.addStretch()
+    frame.head = line
     return frame, layout
 
 
@@ -66,7 +68,7 @@ def big_button(window, text, callback, primary=False, tip=None):
     if primary:
         widget.setObjectName("primary")
     if tip:
-        widget.setToolTip(tooltip(tip))
+        widget.setToolTip(tip)
     widget.clicked.connect(lambda: window.guard(callback))
     return widget
 
@@ -88,6 +90,12 @@ class PlatePreview(QWidget):
         self.setMinimumSize(320, 240)
         self.carrier = None
         self.pending = {}
+        self.photo = None       # (QImage, 3×3 matrix millimetres -> pixel of the photo)
+        self.pieces = None      # program as line pieces in plate coordinates
+
+    def show_picture(self, photo, pieces):
+        self.photo, self.pieces = photo, pieces
+        self.update()
 
     def show_carrier(self, carrier, pending=None):
         self.carrier, self.pending = carrier, dict(pending or {})
@@ -109,8 +117,10 @@ class PlatePreview(QWidget):
         real_d = points[3] if len(points) == 4 else None
         d = real_d or [b[0] + c[0] - a[0], b[1] + c[1] - a[1]]
         origin = list(map(float, self.carrier.origin))
-        xs = [p[0] for p in (a, b, c, d, origin)]
-        ys = [p[1] for p in (a, b, c, d, origin)]
+        corners = [a, b, c, d, origin]
+        if taught and self.pieces is not None and len(self.pieces):
+            corners += [self.pieces.min(axis=(0, 1)).tolist(), self.pieces.max(axis=(0, 1)).tolist()]
+        xs, ys = [p[0] for p in corners], [p[1] for p in corners]
         span = max(max(xs) - min(xs), max(ys) - min(ys), 1e-6)
         margin = 46
         scale = min((self.width() - 2 * margin) / max(max(xs) - min(xs), span * .2),
@@ -124,6 +134,14 @@ class PlatePreview(QWidget):
         painter.setPen(QPen(QColor("#9db5bf"), 2))
         painter.setBrush(QColor("#ffffff"))
         painter.drawPolygon(plate)
+        if taught and self.photo is not None:
+            image, matrix = self.photo
+            inverse = np.linalg.inv(matrix)
+            painter.drawImage(QRectF(map_point(inverse[:2, 2]),
+                                     map_point((inverse @ [image.width(), image.height(), 1])[:2])), image)
+        if taught and self.pieces is not None:
+            painter.setPen(QPen(QColor("#d11fa6" if self.photo else "#2a8580"), 1.2))
+            painter.drawLines([QLineF(map_point(p), map_point(q)) for p, q in self.pieces.tolist()])
         font = QFont(self.font())
         font.setBold(True)
         painter.setFont(font)
@@ -168,7 +186,15 @@ class CarrierPage(QWidget):
         top = QHBoxLayout()
         right.addLayout(top)
         self.preview = PlatePreview()
-        top.addWidget(self.preview, 3)
+        picture = QVBoxLayout()
+        top.addLayout(picture, 3)
+        picture.addWidget(self.preview, 1)
+        line = QHBoxLayout()
+        picture.addLayout(line)
+        line.addWidget(big_button(window, "Platte fotografieren", window.photograph_plate,
+                                  tip="Die Kamera fährt die Platte ab. Das Foto liegt danach hinter dieser "
+                                      "Zeichnung und hinter der Vorschau im Sender."))
+        line.addStretch()
         teach_frame, teach = card("Einlernen", "Einmal je Platte. Kreuz A unten links, B oben links, C unten rechts. "
                                                "Bleibt gespeichert.")
         top.addWidget(teach_frame, 2)
@@ -314,6 +340,7 @@ class CarrierPage(QWidget):
 
     def show(self, carrier):
         self.preview.show_carrier(carrier, self.window.spindle_refs.get(carrier.id) if carrier else None)
+        self.preview.show_picture(self.window.plate_photo(carrier), self.window.plate_program(carrier))
         enabled = carrier is not None
         for widget in (self.name, self.code, self.advanced):
             widget.setEnabled(enabled)
@@ -423,6 +450,11 @@ LINK_FIELDS = {
     "probe_travel": ("Antastweg", "So weit fährt Z beim Antasten höchstens nach unten.", 0, " mm", ("touch_plate",)),
     "probe_feed": ("Antasttempo", "", 0, " mm/min", ("touch_plate",)),
     "probe_slow_feed": ("Antasttempo beim zweiten Mal", "", 0, " mm/min", ("touch_plate",)),
+    "surface_step": ("Rasterabstand", "Abstand der Punkte beim Abtasten der Oberfläche.", 0, " mm", ("surface",)),
+    "surface_height": ("Fahrhöhe beim Abtasten", "So hoch über der Tastfläche fährt der Fräser von Punkt zu Punkt.",
+                       1, " mm", ("surface",)),
+    "surface_reach": ("Größte Höhenabweichung", "Liegt ein Punkt weiter neben Z0, bricht das Abtasten ab.", 1, " mm",
+                      ("surface",)),
     "check_height": ("Höhe bei „Nullpunkt prüfen“", "So hoch über Z0 hält der Fräser an.", 1, " mm", ("sender",)),
     "enter_hold": ("Enter halten zum Starten", "", 1, " s", ("sender",)),
     "switch_tolerance": ("Toleranz Endschalter", "Weicht der Endschalter stärker ab, gilt das als Schrittverlust.",
@@ -452,7 +484,7 @@ class SettingsPage(QWidget):
         for key, (label, tip, decimals, unit, _) in LINK_FIELDS.items():
             low, high, _ = LINK_RANGES[key]
             self.numbers[key] = spin(low, high, low, decimals, unit)
-            self.numbers[key].setToolTip(tooltip(tip))
+            self.numbers[key].setToolTip(tip)
             self.link_form.addRow(label, self.numbers[key])
         self.sides = {}
         for axis in "xy":
@@ -510,6 +542,10 @@ class SettingsPage(QWidget):
         self.mirror = QCheckBox("Bild spiegeln (links ↔ rechts)")
         form.addRow("Bild drehen", self.rotation)
         form.addRow("", self.mirror)
+        self.eco = QCheckBox("Sparmodus für langsame Rechner")
+        self.eco.setToolTip("Weniger Bilder pro Sekunde, vor allem während ein Programm läuft. Die Messung bleibt "
+                            "gleich genau.")
+        form.addRow("", self.eco)
         self.rotation.setToolTip("Ändert nur die Anzeige und wirkt sofort.")
         self.mirror.setToolTip("Ändert nur die Anzeige und wirkt sofort.")
         self.rotation.currentIndexChanged.connect(self.view_changed)
@@ -559,6 +595,7 @@ class SettingsPage(QWidget):
         self.loading = True
         self.rotation.setCurrentIndex(max(0, self.rotation.findData(cam["display_rotation"])))
         self.mirror.setChecked(cam["display_mirror"])
+        self.eco.setChecked(cam["eco"])
         self.loading = False
         self.show_cameras()
 
@@ -604,6 +641,7 @@ class SettingsPage(QWidget):
                   "frames": self.frames.value(), "min_focus": self.min_focus.value(),
                   "height_tolerance": self.height_tol.value(), "settle_time": self.settle.value(),
                   "display_rotation": self.rotation.currentData(), "display_mirror": self.mirror.isChecked(),
+                  "eco": self.eco.isChecked(),
                   "hidden": [self.camera_list.item(i).data(Qt.ItemDataRole.UserRole)
                              for i in range(self.camera_list.count())
                              if self.camera_list.item(i).checkState() == Qt.CheckState.Unchecked]}

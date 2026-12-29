@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import numpy as np
 
 from PySide6.QtCore import QThreadPool, QTimer, QUrl, Qt, Slot
-from PySide6.QtGui import QAction, QDesktopServices
+from PySide6.QtGui import QAction, QDesktopServices, QImage
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QHBoxLayout, QInputDialog,
                                QLabel, QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit,
                                QStackedWidget, QVBoxLayout, QWidget)
@@ -27,12 +27,16 @@ from .controllers.marlin import Marlin
 from .controllers.transport import open_transport
 from .controllers.grbl_sim import GrblSimulator
 from .geometry import plane_at, sheet_transform, signed_area
-from .plate_teach import taught_geometry
+from .photo import (PlatePhoto, apply, field, load_photo, scan_positions, segments, shifted, view_matrix,
+                    visible)
+from .plate_teach import camera_distance, image_centre, taught_geometry
+from .sender import SenderJob
 from .sheet_ui import WorkpieceSheetDialog
 from .guided_ui import GuidedPlaneDialog, IntrinsicsDialog
 from .height_ui import HeightPanel
+from .panels import Panels
 from .pages import CarrierPage, SettingsPage, big_button, card, more_menu
-from .sender_ui import SenderPage
+from .sender_ui import GCODE_FILES, SenderPage
 from .safety import Limits
 from .devices import list_cameras, list_ports, position_among, resolve_index
 from .printout import SETUP_MARKER, write_chessboards, write_cross_sheet, write_print_pack
@@ -77,6 +81,11 @@ class MainWindow(QMainWindow):
         self.live_views = set()     # live images of open camera windows
         self.shown_frame = None     # last undistorted frame, for cross detection in those windows
         self.plate_pose_state = None  # plate -> machine transform of the current connection
+        self.camera_height = None     # image scale measured by the last plate run, with the machine Z of that moment
+        self.programs = {}            # program file -> its milling moves, for the drawings
+        self.photos = {}              # plate -> its photo as loaded
+        self.worker_text = ""         # progress of a long job, set by the worker, shown by refresh
+        self.panels = Panels(self)
         self.mode = "ABS"
         self.sensor_state = None      # last tool sensor contact of the current connection
         self.sensor_tested = None     # connection whose probe pin passed the test
@@ -166,6 +175,8 @@ class MainWindow(QMainWindow):
         self.jog_keep.timeout.connect(self.jog_keep_alive)
         self.arrow_keys = ArrowKeys(self)
         QApplication.instance().installEventFilter(self.arrow_keys)
+        if not smoke:
+            QTimer.singleShot(0, self.panels.restore)
         self.reuse_timer = QTimer(self)
         self.reuse_timer.timeout.connect(self.update_reuse)
         self.reuse_timer.start(30000)
@@ -182,6 +193,8 @@ class MainWindow(QMainWindow):
 
     def usable(self, feature):
         """Can the chosen controller do it, and is the function it builds on switched on?"""
+        if feature == "surface":
+            return self.features["sender"] and self.features["touch_plate"]
         if feature in ("start_button", "end_switches"):
             return self.features["sender"] and (self.simulation or self.link_cfg["controller"] == "grbl")
         return True
@@ -236,6 +249,7 @@ class MainWindow(QMainWindow):
         side = QVBoxLayout()
         frame, box = card("Maschine")
         frame.setFixedWidth(270)
+        self.panels.add("machine", "Maschine", frame, frame.title, frame.head)
         side.addWidget(frame)
         self.machine_state = QLabel("Getrennt")
         self.machine_state.setObjectName("state")
@@ -387,8 +401,15 @@ class MainWindow(QMainWindow):
         self.summary.setObjectName("result")
         steps.addWidget(self.summary)
         steps.addStretch()
-        right = QVBoxLayout()
-        row.addLayout(right, 3)
+        frame, right = card("Livebild")
+        row.addWidget(frame, 3)
+        self.show_program = QCheckBox("Programm einblenden")
+        self.show_program.setToolTip("Zeichnet das Fräsprogramm dorthin, wo es fräsen wird. Nach „Platte nullen“ oder "
+                                     "wenn X und Y genullt sind.")
+        self.show_program.setChecked(self.camera_cfg["overlay"])
+        self.show_program.toggled.connect(self.overlay_changed)
+        frame.head.addWidget(self.show_program)
+        self.panels.add("live", "Livebild", frame, frame.title, frame.head)
         self.live = LiveImage()
         self.live.clicked.connect(lambda x, y: self.status(f"Bildkoordinate u={x:.2f} px, v={y:.2f} px"))
         right.addWidget(self.live, 1)
@@ -522,6 +543,7 @@ class MainWindow(QMainWindow):
 
     def finish_job(self):
         self.job = None
+        self.worker_text = ""
         self.source.setEnabled(True)
         self.rescan.setEnabled(True)
         self.tabs.setEnabled(True)
@@ -1024,6 +1046,182 @@ class MainWindow(QMainWindow):
             return state["rotation"], state["shift"]
         return None
 
+    # -- camera pictures in place: program in the live image, photo of the plate ------------------------
+    def remember_camera(self, run):
+        """How large the picture is at this height, measured while the crosses were found."""
+        self.camera_height = {"link": self.link, "z": run.z, "scale": run.scale(),
+                              "distance": camera_distance(run.plane, run.intrinsics, image_centre(self.camera))}
+
+    def camera_view(self, z):
+        """Matrix pixel -> millimetres from the spindle for the machine height ``z``."""
+        _, plane = self.camera_plane()
+        state, scale = self.camera_height, 1.0
+        if state is not None and state["link"] is self.link and state["z"] is not None:
+            scale = state["scale"]
+            if state["distance"]:
+                scale += (z - state["z"]) / state["distance"]
+        return view_matrix(plane, (self.camera_cfg["width"], self.camera_cfg["height"]), max(scale, 0.1))
+
+    def machine_xyz(self):
+        """Last known machine position, or None."""
+        link, report = self.link, self.sender_page.sender.report
+        if link is None or not link.checked or link.abort.is_set():
+            return None
+        if report is not None and time.monotonic() - report["time"] < 1:
+            return report["machine"]
+        if self.last_xyz is None:
+            return None
+        return tuple(v + o for v, o in zip(self.last_xyz, link.wco)) if link.relative else self.last_xyz
+
+    def milling_moves(self, path):
+        """Milling moves of a program file as (n, 2, 2) array, or None. Read once."""
+        try:
+            stat = Path(path).stat()
+            key = (str(path), stat.st_mtime_ns, stat.st_size)
+            if key not in self.programs:
+                try:
+                    points = SenderJob(path).path_points
+                    self.programs = {key: segments([p[2:4] for p in points], [p[1] for p in points])}
+                except ValueError:
+                    self.programs = {key: None}
+            return self.programs[key]
+        except OSError:
+            return None
+
+    def plate_program(self, carrier):
+        """The program of a plate in plate coordinates."""
+        if carrier is None or not carrier.program or not carrier.calibration_tag:
+            return None
+        pieces = self.milling_moves(carrier.program)
+        return None if pieces is None else pieces + np.asarray(carrier.origin, float)
+
+    def program_on_machine(self):
+        """Milling moves in machine coordinates, where the program would mill now. None if that is unknown."""
+        if self.tray.currentData() is not None and self.measurement is not None:
+            carrier = self.carrier()
+            pose, pieces = self.plate_pose(carrier), self.plate_program(carrier)
+            if pose is not None and pieces is not None:
+                return pieces @ pose[0].T + pose[1]
+        link, job = self.link, self.sender_page.job
+        if job is None or link is None or not {"X", "Y"} <= link.zeroed:
+            return None
+        if self.sender_page.pieces is None:
+            points = job.path_points
+            self.sender_page.pieces = segments([p[2:4] for p in points], [p[1] for p in points])
+        return self.sender_page.pieces + np.asarray(link.wco[:2])
+
+    def live_shown(self):
+        return self.live.isVisible() and self.show_program.isChecked()
+
+    def overlay_changed(self, on):
+        self.camera_cfg = self.camera_cfg | {"overlay": bool(on)}
+        self.save_config()
+
+    def update_overlay(self, size):
+        self.live.overlay = None
+        place = self.machine_xyz() if self.live_shown() else None
+        if place is None:
+            return
+        try:
+            pieces = self.program_on_machine()
+            if pieces is not None and len(pieces):
+                self.live.overlay = visible(pieces, shifted(self.camera_view(place[2]), place[:2]), size)
+        except ValueError:
+            pass                       # not calibrated yet
+
+    @staticmethod
+    def photo_name(carrier):
+        return "".join(c if c.isalnum() or c in "-_" else "_" for c in carrier.id)
+
+    def plate_photo(self, carrier):
+        """(QImage, matrix plate millimetres -> pixel) or None."""
+        if carrier is None:
+            return None
+        key = (carrier.id, str(carrier.references))
+        if key not in self.photos:
+            found = load_photo(self.directory / "bilder", self.photo_name(carrier), carrier.references)
+            if found is not None:
+                image, matrix = found
+                found = (QImage(image.data, image.shape[1], image.shape[0], image.strides[0],
+                                QImage.Format.Format_BGR888).copy(), matrix)
+            self.photos = {key: found}
+        return self.photos[key]
+
+    def work_photo(self):
+        """The plate photo for the sender page: (QImage, matrix work millimetres -> pixel) or None."""
+        link = self.link
+        if link is None or self.tray.currentData() is None or not {"X", "Y"} <= link.zeroed:
+            return None
+        carrier = self.carrier()
+        pose, photo = self.plate_pose(carrier), self.plate_photo(carrier)
+        if pose is None or photo is None:
+            return None
+        plate = np.eye(3)
+        plate[:2, :2], plate[:2, 2] = pose
+        return photo[0], photo[1] @ np.linalg.inv(plate) @ shifted(np.eye(3), link.wco[:2])
+
+    def photograph_plate(self):
+        """Drive the camera over the plate in rows and put the pictures together."""
+        client = self.link_required(armed=True)
+        self.machine_coordinates()
+        carrier = self.carrier()
+        pose = self.plate_pose(carrier)
+        if pose is None:
+            raise ValueError("Erst „Platte nullen“")
+        intrinsics, _ = self.camera_plane()
+        here = self.machine_xyz()
+        if here is None:
+            raise ValueError("Position wird gelesen …")
+        size = (self.camera_cfg["width"], self.camera_cfg["height"])
+        view = self.camera_view(here[2])
+        points = np.array([*carrier.references, carrier.origin], float)
+        pieces = self.plate_program(carrier)
+        if pieces is not None and len(pieces):
+            points = np.vstack((points, pieces.reshape(-1, 2)))
+        low, high = points.min(axis=0) - 15, points.max(axis=0) + 15
+        corners = np.array([[x, y] for x in (low[0], high[0]) for y in (low[1], high[1])]) @ pose[0].T + pose[1]
+        places = scan_positions(corners.min(axis=0), corners.max(axis=0), field(view, size))
+        limits = Limits(**carrier.limits) if carrier.limits else None
+        feed = min(self.link_cfg["camera_feed"], limits.max_feed) if limits else self.link_cfg["camera_feed"]
+        if not self.simulation and not self.ask(
+                "Platte fotografieren", f"Die Maschine fährt auf der jetzigen Höhe {len(places)} Stellen ab. "
+                "Weg frei und Spindel aus?"):
+            return
+        offset = apply(view, [image_centre(self.camera)])[0]
+        plate = np.eye(3)
+        plate[:2, :2], plate[:2, 2] = pose
+        camera, settle, folder = self.camera, max(self.camera_cfg["settle_time"], 0.2), self.directory / "bilder"
+
+        def run():
+            photo, skipped = PlatePhoto(low, high), 0
+            for number, place in enumerate(places, 1):
+                self.worker_text = f"Platte fotografieren: Bild {number} von {len(places)}"
+                try:
+                    position = client.move_xy(tuple(np.asarray(place) - offset), feed, limits)
+                except ValueError:          # outside the allowed area
+                    skipped += 1
+                    continue
+                since = time.monotonic() + settle
+                while (entry := camera.latest()) is None or entry[0] < since:
+                    if client.abort.wait(0.05):
+                        raise LinkError("STOPP gedrückt")
+                    if time.monotonic() > since + 5:
+                        raise ValueError(camera.error or "Kein aktuelles Kamerabild")
+                photo.add(undistort(entry[1], intrinsics), np.linalg.inv(plate) @ shifted(view, position[:2]))
+            if skipped == len(places):
+                raise ValueError("Die Platte liegt außerhalb des freigegebenen Fahrbereichs")
+            photo.save(folder, self.photo_name(carrier), carrier.references)
+            return client.stable_position(), skipped
+
+        def done(result):
+            position, skipped = result
+            self.photos = {}
+            self.carrier_page.show(carrier)
+            self.on_position(position, "Foto der Platte gespeichert."
+                             + (f" {skipped} Stellen lagen außerhalb des Fahrbereichs." if skipped else ""))
+
+        self.submit(run, done)
+
     def accept_plate(self, carrier, measurement, pose):
         self.select_carrier(carrier.id)
         self.measurement = measurement
@@ -1335,7 +1533,7 @@ class MainWindow(QMainWindow):
         start = str(Path(carrier.program).parent) if carrier.program else ""
         if not path:
             path, _ = QFileDialog.getOpenFileName(self, "Weiteres Programm (Originaldatei aus dem CAM)", start,
-                                                  "G-Code (*.nc *.gcode *.ngc *.tap *.txt);;Alle Dateien (*)")
+                                                  GCODE_FILES)
         if not path:
             return
         if is_aligned_output(path):
@@ -1810,7 +2008,7 @@ class MainWindow(QMainWindow):
         self.real_carrier_mode()
         old = self.carrier()
         path, _ = QFileDialog.getOpenFileName(self, "CNC-Programm (G-Code) zuordnen", "",
-                                              "G-Code (*.nc *.gcode *.ngc *.tap *.txt);;Alle Dateien (*)")
+                                              GCODE_FILES)
         if path:
             text = self.check_program(path)
             self.save_carrier(Carrier(**(asdict(old) | {"program": path})), old.id)
@@ -2039,6 +2237,7 @@ class MainWindow(QMainWindow):
                     try:
                         intrinsic = self.calibration.get("intrinsics") if not self.simulation else None
                         frame = undistort(raw, intrinsic)
+                        self.update_overlay((raw.shape[1], raw.shape[0]))
                         self.live.show_frame(frame)
                         self.shown_frame = frame
                         for view in list(self.live_views):
@@ -2071,6 +2270,10 @@ class MainWindow(QMainWindow):
         self.motion_button.setText("Fahren sperren" if armed else "Fahren freigeben")
         self.motion_button.setEnabled(connected)
         busy = self.program_running()
+        if self.camera:
+            self.camera.busy = busy
+        if self.worker_text and self.job is not None:
+            self.footer.setText(self.worker_text)
         self.side_jog.setEnabled(armed and not busy)
         self.connect_button.setEnabled(not busy)
         if busy:
@@ -2095,6 +2298,8 @@ class MainWindow(QMainWindow):
             event.ignore()
             return
         self.timer.stop()
+        if not self.smoke:
+            self.panels.close()
         self.sender_page.close_sender()
         self.drop_link()
         if self.camera:

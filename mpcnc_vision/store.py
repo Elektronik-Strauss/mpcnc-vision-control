@@ -90,10 +90,10 @@ DEFAULT_CAMERA = {
     "min_focus": 12.0, "min_marker_edge": 45, "min_marker_contrast": 70,
     "min_marker_quality": 0.76, "max_jitter": 0.55, "frames": 5, "burst_timeout": 4.0,
     "height_tolerance": 0.08, "settle_time": 0.6, "hidden": [],
-    "display_rotation": 0, "display_mirror": False,
+    "display_rotation": 0, "display_mirror": False, "eco": False, "overlay": True,
 }
 # Only how the live image is shown. Not part of any measurement, so changing them keeps calibrations and plates.
-DISPLAY_KEYS = ("display_rotation", "display_mirror")
+DISPLAY_KEYS = ("display_rotation", "display_mirror", "eco", "overlay")
 
 
 def measurement_camera(config):
@@ -116,7 +116,7 @@ DEFAULT_LINK = {"controller": "grbl", "port": "", "baud": 115200, "jog_feed": 60
                 "measurement_max_age": 900.0, "allow_real_writes": False,
                 "probe_travel": 30.0, "probe_feed": 100.0, "probe_slow_feed": 20.0, "probe_thickness": None,
                 "camera_feed": 400.0, "check_height": 5.0, "enter_hold": 0.5, "manual_spindle": True,
-                "beside_source": True, "rapid_xy": 2400.0, "rapid_z": 480.0,
+                "beside_source": True, "surface_step": 20.0, "surface_height": 3.0, "surface_reach": 2.0, "rapid_xy": 2400.0, "rapid_z": 480.0,
                 "switch_tolerance": 0.3, "switch_side_x": -1, "switch_side_y": -1}
 # key: (lowest, highest, name for messages)
 LINK_RANGES = {"jog_feed": (10, 3000, "Tempo Steuerkreuz"), "timeout": (.1, 10, "Antwortzeit"),
@@ -124,6 +124,8 @@ LINK_RANGES = {"jog_feed": (10, 3000, "Tempo Steuerkreuz"), "timeout": (.1, 10, 
                "probe_travel": (1, 60, "Antastweg"), "probe_feed": (5, 300, "Antasttempo"),
                "probe_slow_feed": (2, 60, "Antasttempo langsam"), "camera_feed": (20, 1500, "Kameratempo"),
                "check_height": (.5, 100, "Höhe beim Prüfen"), "enter_hold": (.1, 3, "Enter halten"),
+               "surface_step": (5, 200, "Rasterabstand"), "surface_height": (.5, 30, "Fahrhöhe beim Abtasten"),
+               "surface_reach": (.2, 20, "Größte Höhenabweichung"),
                "rapid_xy": (10, 20000, "Eilgang X/Y"), "rapid_z": (10, 5000, "Eilgang Z"),
                "switch_tolerance": (.05, 5, "Toleranz Endschalter")}
 
@@ -199,8 +201,9 @@ def validate_camera(config):
         raise ValueError("hidden benötigt eine Liste von Kameranamen")
     if type(config["display_rotation"]) is not int or config["display_rotation"] not in (0, 90, 180, 270):
         raise ValueError("display_rotation muss 0, 90, 180 oder 270 sein")
-    if type(config["display_mirror"]) is not bool:
-        raise ValueError("display_mirror muss true oder false sein")
+    for key in ("display_mirror", "eco", "overlay"):
+        if type(config[key]) is not bool:
+            raise ValueError(f"{key} muss true oder false sein")
     for key in ("auto_exposure", "exposure", "focus", "autofocus"):
         if config[key] is not None and not isfinite(config[key]):
             raise ValueError(f"Ungültige Kameraeinstellung {key}")
