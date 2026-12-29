@@ -1,0 +1,109 @@
+name: Programme bauen
+
+# Ein Tag wie v0.20.0 baut die Programme und legt einen Release-Entwurf an.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, name: Windows }
+          - { os: ubuntu-22.04, name: Linux-x86_64 }
+          - { os: macos-15, name: macOS-Apple-Silicon }
+          - { os: macos-15-intel, name: macOS-Intel }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Qt-Bibliotheken
+        if: runner.os == 'Linux'
+        run: >
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends
+          libegl1 libgl1 libxkbcommon0 libxkbcommon-x11-0 libdbus-1-3 libfontconfig1 libglib2.0-0
+          libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0
+          libxcb-shape0 libxcb-xinerama0 libxcb-xkb1
+      - run: pip install .[build]
+      - name: Version
+        run: |
+          VERSION=$(python -c "import mpcnc_vision; print(mpcnc_vision.__version__)")
+          if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF_NAME" != "v$VERSION" ]]; then
+            echo "Tag $GITHUB_REF_NAME passt nicht zur Version $VERSION"; exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - run: pyinstaller --noconfirm packaging/mpcnc-vision.spec
+      - name: Fertiges Programm ohne Hardware durchlaufen lassen
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          case "$RUNNER_OS" in
+            macOS) PROGRAM="dist/MPCNC Vision Control.app/Contents/MacOS/MPCNC Vision Control" ;;
+            Windows) PROGRAM=dist/MPCNC-Vision-Control/MPCNC-Vision-Control.exe ;;
+            *) PROGRAM=dist/MPCNC-Vision-Control/MPCNC-Vision-Control ;;
+          esac
+          "$PROGRAM" --smoke --data-dir smoke-daten || { tail -50 smoke-daten/vision.log; exit 1; }
+      - name: Installer (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup --yes --no-progress }
+          & $iscc "/DVersion=$env:VERSION" packaging\windows.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Compress-Archive dist\MPCNC-Vision-Control "dist\MPCNC-Vision-Control-$env:VERSION-Windows.zip"
+          $setup = "dist\MPCNC-Vision-Control-$env:VERSION-Windows-Setup.exe"
+          Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=$env:RUNNER_TEMP\app" -Wait
+          $env:QT_QPA_PLATFORM = 'offscreen'
+          $run = Start-Process "$env:RUNNER_TEMP\app\MPCNC-Vision-Control.exe" -ArgumentList '--smoke', '--data-dir', 'smoke-installiert' -Wait -PassThru
+          exit $run.ExitCode
+      - name: Packen (Linux)
+        if: runner.os == 'Linux'
+        run: tar -C dist -czf "dist/MPCNC-Vision-Control-$VERSION-${{ matrix.name }}.tar.gz" MPCNC-Vision-Control
+      - name: Packen (macOS)
+        if: runner.os == 'macOS'
+        run: ditto -c -k --keepParent "dist/MPCNC Vision Control.app" "dist/MPCNC-Vision-Control-$VERSION-${{ matrix.name }}.zip"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.name }}
+          path: |
+            dist/MPCNC-Vision-Control-*.zip
+            dist/MPCNC-Vision-Control-*.tar.gz
+            dist/MPCNC-Vision-Control-*.exe
+          if-no-files-found: error
+          compression-level: 0
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dateien
+          merge-multiple: true
+      - name: Release-Entwurf
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dateien
+          sha256sum * > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --generate-notes --title "MPCNC Vision Control $GITHUB_REF_NAME" *

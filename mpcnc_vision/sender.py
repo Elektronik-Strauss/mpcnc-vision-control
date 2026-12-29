@@ -1,0 +1,378 @@
+"""Runs a G-code program: checking the file, pause, stop, overrides and the start button. No Qt.
+
+One background thread owns the port while a program runs. How lines are sent depends on the firmware, see
+``make_stream`` of the controller classes.
+
+What this can and cannot notice: the controllers have no feedback from the motors. An alarm, a restart, a
+lost connection, a refused line or a program that ends at the wrong commanded position are detected. Steps
+lost in a collision are NOT visible; for those there is the visual check over X0/Y0 and the end switches.
+"""
+import logging
+import math
+from pathlib import Path
+import queue
+import re
+import threading
+import time
+
+from .controllers.base import AXES, LinkError
+from .controllers.grbl_stream import RX_BUFFER  # noqa: F401  (used by tests)
+from .gcode import Program, ProgramError, arc_centre, arc_points, parse_line
+
+LOG = logging.getLogger("sender")
+
+MAX_LINE = 79             # line buffer of GRBL
+G_OK = {"G0", "G1", "G2", "G3", "G4", "G17", "G21", "G40", "G49", "G54", "G61", "G80", "G90", "G91", "G94"}
+M_OK = {"M0", "M1", "M2", "M3", "M4", "M5", "M8", "M9", "M30"}
+LETTERS = set("FGIJKLMNPRSTXYZ")
+
+
+class SenderJob:
+    """A checked program, ready to stream: cleaned lines, time estimate per line and preview path."""
+
+    def __init__(self, path, rapid=2400.0):
+        self.path = Path(path)
+        stat = self.path.stat()
+        self.stamp = (stat.st_mtime_ns, stat.st_size)
+        try:
+            program = Program(self.path)
+        except (ProgramError, UnicodeDecodeError) as error:
+            raise ValueError(f"CNC-Programm nicht verwendbar: {error}") from error
+        self.program = program
+        self.summary = program.summary()
+        self.end = program.points[-1]
+        self.lines = []         # what is sent
+        self.blocks = []        # parsed form of each sent line: (words, motion block or None)
+        self.numbers = []       # line number in the file, for messages
+        self.seconds = []       # estimated time per sent line
+        self.path_points = []   # (index of the sent line, rapid?, x, y, z)
+        self.moves_xy_first = False
+        self._prepare(rapid)
+        if not self.lines:
+            raise ValueError("Programm enthält keine Befehle")
+        self.total_seconds = sum(self.seconds)
+
+    def changed(self):
+        """True when the file was written again (or is gone) since it was read."""
+        try:
+            stat = self.path.stat()
+        except OSError:
+            return True
+        return (stat.st_mtime_ns, stat.st_size) != self.stamp
+
+    def _prepare(self, rapid):
+        state = {"number": 0, "feed": None, "ended": False, "first": None}
+
+        def refuse(text):
+            raise ValueError(f"Zeile {state['number']}: {text}")
+
+        def emit(raw, block):
+            state["number"] += 1
+            number = state["number"]
+            words = [(l, v) for l, v in parse_line(raw, number) if l != "N"]
+            if not words or state["ended"]:
+                return
+            for letter, value in words:
+                code = f"{letter}{float(value):g}"
+                if letter not in LETTERS:
+                    refuse(f"{letter}{value} wird nicht unterstützt")
+                if code == "M6":
+                    refuse("Werkzeugwechsel (M6). Bitte im CAM je Werkzeug eine eigene Datei ausgeben.")
+                if (letter == "G" and code not in G_OK) or (letter == "M" and code not in M_OK):
+                    refuse(f"{code} wird nicht unterstützt")
+                if letter == "F":
+                    state["feed"] = float(value)
+                if code in ("M2", "M30"):
+                    state["ended"] = True
+            text = "".join(f"{letter}{value}" for letter, value in words)
+            if len(text) > MAX_LINE:
+                refuse("Zeile zu lang")
+            seconds = 0.0
+            if block is None:
+                if any(l == "G" and float(v) == 4 for l, v in words):
+                    seconds = sum(float(v) for l, v in words if l == "P")
+            else:
+                seconds = self._move(block, len(self.lines), state, rapid, refuse)
+            self.lines.append(text)
+            self.blocks.append((words, block))
+            self.numbers.append(number)
+            self.seconds.append(seconds)
+
+        try:
+            self.program._walk(emit)
+        except ProgramError as error:
+            raise ValueError(f"CNC-Programm nicht verwendbar: {error}") from error
+
+    def _move(self, block, index, state, rapid, refuse):
+        motion, start, end = block["motion"], block["start"], block["end"]
+        if motion not in ("G0", "G1", "G2", "G3"):
+            refuse("Antastfahrt im Programm wird nicht unterstützt")
+        if motion != "G0" and not (state["feed"] and state["feed"] > 0):
+            refuse("Vorschub F fehlt")
+        if state["first"] is None:
+            state["first"] = block
+            self.moves_xy_first = "X" in block["axis_words"] or "Y" in block["axis_words"]
+        points = [tuple(end)]
+        if motion in ("G2", "G3"):
+            clockwise = motion == "G2"
+            try:
+                centre = arc_centre(start, end, block["words"], clockwise)
+            except ProgramError as error:
+                refuse(str(error))
+            r0, r1 = math.dist(start[:2], centre), math.dist(end[:2], centre)
+            gap = abs(r0 - r1)
+            if r0 < 1e-6 or gap > 0.5 or (gap > 0.005 and gap > 0.001 * r0):   # GRBL error:33
+                refuse("Bogen passt nicht zum Endpunkt")
+            points = arc_points(start, end, centre, clockwise, tolerance=0.05, longest=5.0)
+        length, last = 0.0, start
+        for point in points:
+            length += math.dist(last, point)
+            last = point
+            if all(block["known"]):
+                self.path_points.append((index, motion == "G0", *point))
+        return length / (rapid if motion == "G0" else state["feed"]) * 60.0
+
+
+class StartButton:
+    """Start button on a limit input, normally Z (Pn:Z of the status report).
+
+    Counts a short press and release only: 2 reports or more, at most 2 s, machine standing still. The
+    level at rest is learned, so normally open and normally closed contacts both work. A broken wire, a
+    carriage standing on the switch or a button that is held changes the level for good and starts nothing.
+    Reaching or leaving the switch while the machine moves starts nothing either."""
+    LONGEST = 2.0
+
+    def __init__(self, pin="Z"):
+        self.pin = pin
+        self.reset()
+
+    def reset(self):
+        self.rest = None           # level when not pressed, None = not known yet
+        self.level = None          # last level, for the display
+        self.place = None
+        self.count = self.pressed = 0
+        self.since = 0.0
+
+    def update(self, report):
+        """True once when the button was pressed and let go."""
+        level, now = self.pin in report["pins"], time.monotonic()
+        still = report["state"] == "Idle" or (report["state"] == "Hold" and report["sub"] == 0)
+        if not still or report["machine"] != self.place:
+            self.reset()
+            self.level, self.place = level, report["machine"]
+            return False
+        if self.rest is None:
+            self.count = self.count + 1 if level == self.level else 1
+            self.level = level
+            if self.count >= 3:
+                self.rest, self.pressed = level, 0
+            return False
+        self.level = level
+        if level != self.rest:
+            self.since = self.since if self.pressed else now
+            self.pressed += 1
+            if now - self.since > self.LONGEST:
+                self.rest, self.count = None, 0
+            return False
+        fired, self.pressed = self.pressed >= 2, 0
+        return fired
+
+
+class Sender:
+    """Background thread: live status while the page is shown, and the running program."""
+
+    def __init__(self):
+        self.events = queue.SimpleQueue()   # ("done"|"stopped"|"failed", text, position_lost) and ("button",)
+        self.client = None
+        self.watch = False         # poll the live status (sender page visible)
+        self.report = None         # last status report
+        self.job = None
+        self.sent = self.done = 0
+        self.fraction = 0.0
+        self.started = None
+        self.seconds = 0.0         # run time of the last or current program
+        self._go = threading.Event()
+        self.stream = None         # how the running program is sent
+        self._close = threading.Event()
+        self.button = StartButton()
+        self.thread = threading.Thread(target=self._loop, name="sender", daemon=True)
+        self.thread.start()
+
+    # -- called by the window ----------------------------------------------------------------
+    @property
+    def running(self):
+        return self._go.is_set()
+
+    @property
+    def paused(self):
+        return self.running and self.report is not None and self.report["state"] in ("Hold", "Door")
+
+    @property
+    def stopping(self):
+        return self.running and self.stream.stopping
+
+    def start(self, client, job):
+        if self.running:
+            raise ValueError("Es läuft schon ein Programm")
+        if not client.armed or client.abort.is_set():
+            raise LinkError("Schreib- und Fahrfreigabe fehlt")
+        self.client, self.job = client, job
+        self.sent = self.done = 0
+        self.fraction, self.seconds, self.started = 0.0, 0.0, time.monotonic()
+        self.stream = client.make_stream(self)
+        client.running = True
+        self._go.set()
+
+    def pause(self):
+        if self.running:
+            self._now(self.stream.pause)
+
+    def resume(self):
+        if self.running and not self.stream.stopping:
+            self._now(self.stream.resume)
+
+    def stop(self):
+        """End the program in a controlled way. The position stays valid."""
+        if self.running:
+            self._now(self.stream.stop)
+
+    def override(self, kind, step):
+        if self.client is not None and self.client.checked and not self.client.abort.is_set():
+            self._now(lambda: self.client.override(kind, step))
+
+    def close(self):
+        self._close.set()
+        self.thread.join(2)
+
+    def _now(self, action):
+        try:
+            action()
+        except Exception as error:
+            LOG.exception("Echtzeitbefehl nicht gesendet")
+            self.client.stop()
+            raise LinkError(f"Verbindung unterbrochen: {error}") from error
+
+    # -- thread --------------------------------------------------------------------------------
+    def _loop(self):
+        while not self._close.is_set():
+            client = self.client
+            if self._go.is_set():
+                self._run(client)
+                continue
+            if client is None or not self.watch or not client.checked or client.abort.is_set():
+                self.report = None
+                self.button.reset()
+                self._close.wait(0.1)
+                continue
+            try:
+                report = client.poll()
+                if report is not None:
+                    self.report = report
+                    self._watch_button(report)
+            except Exception as error:
+                self.report = None
+                client.zeroed.clear()
+                self.events.put(("failed", str(error), True))
+            self._close.wait(0.08)
+
+    def _watch_button(self, report):
+        if self.button.update(report):
+            self.events.put(("button",))
+
+    def _run(self, client):
+        kind, text, lost = "failed", "Unbekannter Fehler", True
+        LOG.info("Programmstart %s (%d Zeilen)", self.job.path, len(self.job.lines))
+        try:
+            with client.lock:
+                client.moving = True       # STOPP then halts the machine
+                try:
+                    kind, text, lost = self.stream.run()
+                except Exception:
+                    client.stop()          # halt while the port still answers
+                    raise
+                finally:
+                    client.moving = False
+        except LinkError as error:
+            text = str(error)
+        except Exception as error:
+            LOG.exception("Programmlauf abgebrochen")
+            text = f"Verbindung unterbrochen: {error}"
+        if kind == "failed" and lost:
+            client.stop()
+        if lost:
+            client.zeroed.clear()
+        self.seconds = time.monotonic() - self.started
+        LOG.info("Programmende: %s · %s · %.1f s", kind, text, self.seconds)
+        self.button.reset()
+        client.running = False
+        self._go.clear()
+        self.events.put((kind, text, lost))
+
+
+def start_problems(client, job, limits=None):
+    """Reasons why the program must not start now. Empty list: ready."""
+    problems = []
+    if client is None or not client.checked or client.abort.is_set():
+        return ["Steuerung verbinden"]
+    if not client.armed:
+        problems.append("Fahren freigeben")
+    if job is None:
+        problems.append("Programm wählen")
+    missing = [axis for axis in AXES if axis not in client.zeroed]
+    if missing:
+        problems.append(f"{', '.join(missing)} noch nicht genullt")
+    if job is None or missing:
+        return problems
+    if limits is not None:
+        for index, axis in enumerate(AXES):
+            low = client.wco[index] + job.summary[f"MIN {axis}"]
+            high = client.wco[index] + job.summary[f"MAX {axis}"]
+            if low < limits.minimum[index] or high > limits.maximum[index]:
+                problems.append(f"Programm verlässt den Fahrbereich in {axis}")
+    return problems
+
+
+def start_warnings(client, job, report, aligned_for_zero):
+    """Things that are unusual but can be right. The operator confirms them once with a second press."""
+    warnings = []
+    if job.moves_xy_first and report is not None and report["work"][2] < 1.0:
+        warnings.append("Programm fährt zuerst in X/Y, die Spitze steht aber tief. Erst Z hochfahren.")
+    if "-ausgerichtet-" in job.path.stem and not aligned_for_zero:
+        warnings.append("Diese Datei wurde nicht mit der jetzigen Nullung ausgerichtet.")
+    if job.summary["MIN Z"] >= 0:
+        warnings.append("Programm fährt nie unter Z0, es würde nur in der Luft fräsen.")
+    return warnings
+
+
+ALIGNED = re.compile(r"-ausgerichtet-(\d{8}-\d{6})")
+
+
+def aligned_files(folders, known=(), limit=40):
+    """Programs written by this app, newest first."""
+    found = {}
+    for path in known:
+        found[str(Path(path)).lower()] = Path(path)
+    for folder in folders:
+        try:
+            for path in Path(folder).glob("*-ausgerichtet-*"):
+                found[str(path).lower()] = path
+        except OSError:
+            continue
+    dated = []
+    for path in found.values():
+        try:
+            if path.is_file():
+                dated.append((path.stat().st_mtime, path))
+        except OSError:
+            continue
+    return [path for _, path in sorted(dated, key=lambda item: item[0], reverse=True)[:limit]]
+
+
+def display_name(path):
+    """"Teil · 27.12. 11:14" instead of "Teil-ausgerichtet-20261227-111434.nc"."""
+    path = Path(path)
+    match = ALIGNED.search(path.stem)
+    if not match:
+        return path.name
+    stamp = match.group(1)
+    return f"{path.stem[:match.start()]} · {stamp[6:8]}.{stamp[4:6]}. {stamp[9:11]}:{stamp[11:13]}"

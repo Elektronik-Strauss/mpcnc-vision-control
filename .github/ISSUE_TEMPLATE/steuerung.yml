@@ -1,0 +1,26 @@
+name: Steuerung getestet
+description: Läuft die App mit deiner Maschine?
+labels: [steuerung]
+body:
+  - type: input
+    id: steuerung
+    attributes:
+      label: Maschine, Steuerung und Firmware mit Version
+      placeholder: MPCNC, SKR Pro, grblHAL 1.1f
+    validations:
+      required: true
+  - type: checkboxes
+    id: geht
+    attributes:
+      label: Was funktioniert?
+      options:
+        - label: Verbinden
+        - label: Fahren mit dem Steuerkreuz
+        - label: Platte nullen
+        - label: Z antasten
+        - label: Programm fräsen
+        - label: Pause und Abbrechen
+  - type: textarea
+    id: rest
+    attributes:
+      label: Was fehlt oder klemmt?

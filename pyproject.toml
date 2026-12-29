@@ -1,0 +1,51 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mpcnc-vision-control"
+description = "Kamera-Nullpunkt, Programmausrichtung und G-Code-Sender für MPCNC und andere Hobbyfräsen"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+dynamic = ["version"]
+keywords = ["cnc", "mpcnc", "grbl", "grblhal", "fluidnc", "marlin", "estlcam", "g-code", "opencv"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: End Users/Desktop",
+    "Natural Language :: German",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+    "Programming Language :: Python :: 3",
+]
+dependencies = [
+    "PySide6-Essentials>=6.7",
+    "opencv-python-headless>=4.10",
+    "numpy>=2.0",
+    "pyserial>=3.5",
+    "pywin32>=306; sys_platform == 'win32'",
+    "pygrabber>=0.2; sys_platform == 'win32'",
+    "cv2-enumerate-cameras>=1.2; sys_platform == 'darwin'",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-xdist>=3.6", "pytest-timeout>=2.3"]
+build = ["pyinstaller>=6.11", "pillow>=11"]
+
+[project.gui-scripts]
+mpcnc-vision = "mpcnc_vision.app:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "mpcnc_vision.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["mpcnc_vision*"]
+
+[tool.setuptools.package-data]
+mpcnc_vision = ["assets/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

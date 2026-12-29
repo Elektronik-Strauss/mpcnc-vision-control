@@ -1,0 +1,30 @@
+name: Fehler melden
+description: Etwas funktioniert nicht wie erwartet
+labels: [bug]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Was ist passiert, und was hast du erwartet?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version und Betriebssystem
+      placeholder: 0.20.0, Windows 11
+    validations:
+      required: true
+  - type: dropdown
+    id: steuerung
+    attributes:
+      label: Steuerung
+      options: [GRBL, grblHAL, FluidNC, Marlin, Estlcam, Andere]
+    validations:
+      required: true
+  - type: textarea
+    id: protokoll
+    attributes:
+      label: Protokoll
+      description: Seite „Diagnose“, „Protokoll laden“. Enthält Dateipfade, bitte vorher durchsehen.
+      render: text

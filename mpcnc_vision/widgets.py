@@ -1,0 +1,322 @@
+"""Reusable Qt widgets and a serial background-job runner."""
+import html
+import logging
+import traceback
+import weakref
+
+import cv2 as cv
+import numpy as np
+from PySide6.QtCore import QObject, QPointF, QRectF, QRunnable, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QImage, QPainter, QPen
+from PySide6.QtWidgets import QComboBox, QGridLayout, QLabel, QPushButton, QSpinBox, QWidget
+
+LOG = logging.getLogger(__name__)
+
+
+def button(text, callback):
+    widget = QPushButton(text)
+    widget.clicked.connect(callback)
+    return widget
+
+
+def note(text):
+    label = QLabel(text)
+    label.setWordWrap(True)
+    return label
+
+
+def info(text):
+    """Small round "?" that shows ``text`` when the mouse is over it."""
+    label = QLabel("?")
+    label.setObjectName("info")
+    label.setFixedSize(16, 16)
+    label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    label.setToolTip(tooltip(text))
+    return label
+
+
+def tooltip(text):
+    """Rich text, so that long tooltips wrap."""
+    return f"<p>{html.escape(text)}</p>".replace("\n", "<br>") if text else ""
+
+
+class Signals(QObject):
+    finished = Signal(object)
+    failed = Signal(str)
+
+
+class Job(QRunnable):
+    def __init__(self, function):
+        super().__init__()
+        self.function = function
+        self.signals = Signals()
+
+    def run(self):
+        try:
+            self.signals.finished.emit(self.function())
+        except Exception as error:
+            LOG.error("%s", traceback.format_exc())
+            self.signals.failed.emit(str(error))
+
+
+ROTATIONS = (0, 90, 180, 270)
+
+
+def display_size(width, height, rotation):
+    """Size of the shown image after turning the original width × height clockwise by rotation degrees."""
+    return (height, width) if rotation in (90, 270) else (width, height)
+
+
+def to_display(x, y, width, height, rotation=0, mirror=False):
+    """Original image point (continuous pixels, 0..width × 0..height) -> point in the shown image.
+
+    The shown image is the original turned clockwise by rotation, then mirrored left-right if mirror.
+    Only the view changes. Every calculation keeps using the original coordinates."""
+    if rotation == 0:
+        u, v = x, y
+    elif rotation == 90:
+        u, v = height - y, x
+    elif rotation == 180:
+        u, v = width - x, height - y
+    elif rotation == 270:
+        u, v = y, width - x
+    else:
+        raise ValueError(f"Ungültige Bilddrehung {rotation}")
+    if mirror:
+        u = display_size(width, height, rotation)[0] - u
+    return u, v
+
+
+def from_display(u, v, width, height, rotation=0, mirror=False):
+    """Point in the shown image -> original image point. Exact inverse of to_display."""
+    if mirror:
+        u = display_size(width, height, rotation)[0] - u
+    if rotation == 0:
+        return u, v
+    if rotation == 90:
+        return v, height - u
+    if rotation == 180:
+        return width - u, height - v
+    if rotation == 270:
+        return width - v, u
+    raise ValueError(f"Ungültige Bilddrehung {rotation}")
+
+
+def display_frame(bgr, rotation=0, mirror=False):
+    """Turned and mirrored copy of a frame, only for showing it. The input stays untouched."""
+    turn = {0: None, 90: cv.ROTATE_90_CLOCKWISE, 180: cv.ROTATE_180, 270: cv.ROTATE_90_COUNTERCLOCKWISE}
+    if rotation not in turn:
+        raise ValueError(f"Ungültige Bilddrehung {rotation}")
+    shown = bgr if turn[rotation] is None else cv.rotate(bgr, turn[rotation])
+    return cv.flip(shown, 1) if mirror else shown
+
+
+class LiveImage(QWidget):
+    """Live camera view. Marks and clicks are always in original image pixels.
+
+    The view can be turned and mirrored (camera setting display_rotation/display_mirror). That is applied
+    only when drawing: marks are mapped into the shown image, clicks are mapped back to the original."""
+    clicked = Signal(float, float)
+    rotation = 0        # shared by all live views, set by LiveImage.set_view
+    mirror = False
+    views = None        # weak set of all live images, filled on first use
+
+    def __init__(self):
+        super().__init__()
+        self.setMinimumSize(320, 240)
+        self.image = QImage()  # shown (turned) image
+        self.source = None     # (width, height) of the original frame
+        self.frame = None      # last original frame, to redraw after the view setting changed
+        self.target = QRectF()
+        self.marks = []        # (x, y, colour) in original image pixels, e.g. a found cross
+        self.caption = ""      # short text in the top left corner
+        self.big_crosshair = False
+        if LiveImage.views is None:
+            LiveImage.views = weakref.WeakSet()
+        LiveImage.views.add(self)
+
+    @classmethod
+    def set_view(cls, rotation, mirror):
+        if rotation not in ROTATIONS:
+            raise ValueError(f"Ungültige Bilddrehung {rotation}")
+        cls.rotation, cls.mirror = int(rotation), bool(mirror)
+        for view in list(cls.views or ()):
+            if view.frame is not None:
+                view.show_frame(view.frame)
+            else:
+                view.update()
+
+    def show_frame(self, bgr):
+        self.frame = bgr
+        h, w = bgr.shape[:2]
+        self.source = (w, h)
+        rgb = cv.cvtColor(display_frame(bgr, self.rotation, self.mirror), cv.COLOR_BGR2RGB)
+        rgb = np.ascontiguousarray(rgb)
+        dh, dw, _ = rgb.shape
+        self.image = QImage(rgb.data, dw, dh, rgb.strides[0], QImage.Format.Format_RGB888).copy()
+        self.update()
+
+    def clear(self):
+        self.image = QImage()
+        self.frame = self.source = None
+        self.update()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.fillRect(self.rect(), QColor("#10191f"))
+        if self.image.isNull():
+            painter.setPen(QColor("#c1d3d8"))
+            painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "Kein aktuelles Kamerabild")
+            self.target = QRectF()
+            return
+        scale = min(self.width()/self.image.width(), self.height()/self.image.height())
+        w = self.image.width()*scale
+        h = self.image.height()*scale
+        self.target = QRectF((self.width()-w)/2, (self.height()-h)/2, w, h)
+        painter.drawImage(self.target, self.image)
+        painter.setPen(QPen(QColor("#62e4cc"), 2 if self.big_crosshair else 1))
+        x, y = self.target.center().toTuple()
+        arm = 0.12 * min(w, h) if self.big_crosshair else 18
+        painter.drawLine(QPointF(x-arm, y), QPointF(x+arm, y))
+        painter.drawLine(QPointF(x, y-arm), QPointF(x, y+arm))
+        if self.big_crosshair:
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRect(QRectF(x - 0.25*w, y - 0.25*h, 0.5*w, 0.5*h))
+        for u, v, colour in self.marks:
+            if self.source is not None:
+                u, v = to_display(u, v, *self.source, self.rotation, self.mirror)
+            point = QPointF(self.target.left() + u*scale, self.target.top() + v*scale)
+            painter.setPen(QPen(QColor(colour), 3))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawEllipse(point, 16, 16)
+        if self.caption:
+            painter.setPen(QColor("#ffffff"))
+            painter.fillRect(QRectF(self.target.left(), self.target.top(), self.target.width(), 26), QColor(0, 0, 0, 150))
+            painter.drawText(QRectF(self.target.left() + 8, self.target.top(), self.target.width() - 16, 26),
+                             Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, self.caption)
+
+    def mousePressEvent(self, event):
+        point = event.position()
+        if self.target.contains(point) and self.source is not None:
+            u = (point.x()-self.target.left()) * self.image.width()/self.target.width()
+            v = (point.y()-self.target.top()) * self.image.height()/self.target.height()
+            x, y = from_display(u, v, *self.source, self.rotation, self.mirror)
+            self.clicked.emit(x, y)
+
+
+class HeightMap(QWidget):
+    def __init__(self):
+        super().__init__()
+        self.setMinimumHeight(230)
+        self.surface = None
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.fillRect(self.rect(), QColor("#10191f"))
+        painter.setPen(QColor("#dce8ed"))
+        if self.surface is None:
+            painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "Höhenkarte · noch keine Messwerte")
+            return
+        points = self.surface.points
+        low, high = points.min(axis=0), points.max(axis=0)
+        box = self.rect().adjusted(48, 36, -44, -44)
+        painter.drawRect(box)
+        painter.drawText(48, 23, f"Z [mm] · {low[2]:.3f} bis {high[2]:.3f}")
+        painter.drawText(48, self.height()-17, "X → [mm]     Y ↑ [mm]")
+        for x, y, z in points:
+            uv = np.divide((x, y)-low[:2], high[:2]-low[:2],
+                           out=np.array([.5, .5]), where=high[:2] != low[:2])
+            px = box.left() + uv[0] * box.width()
+            py = box.bottom() - uv[1] * box.height()
+            ratio = (z-low[2])/(high[2]-low[2]) if high[2] != low[2] else .5
+            painter.setBrush(QColor.fromHsvF((1-ratio)*.65, .70, .93))
+            painter.setPen(QColor("#121d24"))
+            painter.drawEllipse(QPointF(px, py), 7, 7)
+            painter.setPen(QColor("#eaf5fa"))
+            painter.drawText(QPointF(px-18, py-11), f"{z:.3f}")
+
+
+
+class JogPanel(QWidget):
+    """Steering cross. Click = one step, hold = continuous travel until released."""
+    DIRECTIONS = (("↖", {"X": -1, "Y": 1}), ("↑", {"Y": 1}), ("↗", {"X": 1, "Y": 1}),
+                  ("←", {"X": -1}), (None, None), ("→", {"X": 1}),
+                  ("↙", {"X": -1, "Y": -1}), ("↓", {"Y": -1}), ("↘", {"X": 1, "Y": -1}))
+    HOLD_MS = 350
+
+    def __init__(self, window, compact=False):
+        super().__init__()
+        self.window = window
+        self.pressed = None
+        self.holding = False
+        self.timer = QTimer(self)
+        self.timer.setSingleShot(True)
+        self.timer.timeout.connect(self.start_hold)
+        grid = QGridLayout(self)
+        grid.setContentsMargins(0, 4, 0, 4)
+        grid.setSpacing(4)
+        self.setToolTip("Klicken = ein Schritt, halten = fahren. Auch mit den Pfeiltasten, Z mit Bild auf/ab.")
+        for index, (label, direction) in enumerate(self.DIRECTIONS):
+            if direction is None:
+                continue
+            grid.addWidget(self.key(label, direction), 1 + index // 3, index % 3)
+        grid.addWidget(self.key("Z↑", {"Z": 1}), 1, 4)
+        grid.addWidget(self.key("Z↓", {"Z": -1}), 3, 4)
+        self.step = QComboBox()
+        for value in (0.01, 0.05, 0.1, 0.5, 1.0, 5.0, 10.0):
+            self.step.addItem(f"Schritt {value:g} mm", value)
+        self.step.setCurrentIndex(4)
+        self.feed = QSpinBox()
+        self.feed.setRange(20, 3000)
+        self.feed.setSingleStep(50)
+        self.feed.setSuffix(" mm/min")
+        self.feed.setValue(int(window.link_cfg.get("jog_feed", 600)))
+        grid.addWidget(self.step, 4, 0, 1, 3 if compact else 5)
+        grid.addWidget(self.feed, 5 if not compact else 4, 0 if not compact else 3, 1, 5 if not compact else 2)
+
+    def key(self, label, direction):
+        widget = QPushButton(label)
+        widget.setMinimumSize(44, 38)
+        widget.setStyleSheet("font-size: 17px; font-weight: bold;")
+        widget.pressed.connect(lambda d=direction: self.press(d))
+        widget.released.connect(self.release)
+        return widget
+
+    def press(self, direction):
+        self.pressed, self.holding = direction, False
+        self.timer.start(self.HOLD_MS)
+
+    def redirect(self, direction):
+        """New direction while pressed (second arrow key, or one of two released). Before the hold has
+        started only the direction changes. While travelling: stop, wait for standstill, then go on in
+        the new direction, unless released meanwhile."""
+        if self.pressed is None:
+            return self.press(direction)
+        self.pressed = direction
+        if not self.holding:
+            return
+
+        def go_on():
+            if self.pressed is direction and self.holding:
+                self.holding = self.window.jog_hold_start(direction, self.feed.value())
+                if not self.holding:
+                    self.pressed = None   # could not go on (edge of the area): no extra step on release
+
+        self.window.jog_hold_stop(then=go_on)
+
+    def start_hold(self):
+        if self.pressed is None:
+            return
+        self.holding = self.window.jog_hold_start(self.pressed, self.feed.value())
+
+    def release(self):
+        self.timer.stop()
+        direction, self.pressed = self.pressed, None
+        if self.holding:
+            self.holding = False
+            self.window.jog_hold_stop()
+        elif direction is not None:
+            step = self.step.currentData()
+            self.window.guard(lambda: self.window.jog_step(
+                {axis: sign * step for axis, sign in direction.items()}, self.feed.value()))

@@ -1,0 +1,50 @@
+# Mitmachen
+
+## Fehler melden
+
+Unter [Issues](../../issues) mit Steuerung, Betriebssystem und dem Protokoll von der Seite „Diagnose“. Das Protokoll
+enthält Dateipfade, also vorher kurz durchsehen.
+
+## Aus dem Quelltext starten
+
+```
+git clone https://github.com/Elektronik-Strauss/mpcnc-vision-control
+cd mpcnc-vision-control
+python -m venv .venv
+.venv\Scripts\activate          # Linux und macOS: source .venv/bin/activate
+pip install -e .[dev]
+mpcnc-vision --demo
+```
+
+Tests, ohne Hardware: `python -m pytest -n auto`
+
+## Fertiges Programm bauen
+
+Jedes System baut nur für sich selbst.
+
+```
+pip install .[build]
+pyinstaller packaging/mpcnc-vision.spec
+```
+
+Das Ergebnis liegt in `dist`. Der Windows-Installer entsteht danach mit
+[Inno Setup](https://jrsoftware.org/isinfo.php): `iscc /DVersion=0.20.0 packaging\windows.iss`
+
+**Release:** Version in `mpcnc_vision/__init__.py` und `CHANGELOG.md` anpassen, dann einen Tag wie `v0.20.0` setzen.
+GitHub baut die Programme und legt einen Entwurf unter Releases an.
+
+## Regeln für Änderungen
+
+- Oberfläche auf Deutsch, kurz. Zusatzinfos in den Tooltip, und nur, was man wirklich braucht.
+- Was die Maschine bewegt, braucht einen Test mit dem Simulator. Bei Zweifeln anhalten statt raten.
+- Sonderwünsche für eine einzelne Maschine als abschaltbare Funktion (`mpcnc_vision/features.py`).
+- Mit deinem Beitrag stellst du ihn unter die [MIT-Lizenz](LICENSE).
+
+## Aufbau
+
+| Ordner | Inhalt |
+|---|---|
+| `mpcnc_vision/controllers` | Steuerungen und ihre Simulatoren |
+| `mpcnc_vision/geometry.py`, `vision.py`, `gcode.py` | Rechnen, Bilderkennung, Programme (ohne Oberfläche) |
+| `mpcnc_vision/ui.py`, `*_ui.py`, `pages.py` | Oberfläche |
+| `packaging` | Fertige Programme und Installer |

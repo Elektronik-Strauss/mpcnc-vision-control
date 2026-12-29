@@ -1,0 +1,575 @@
+"""Guided camera windows with live image: plate teaching/nulling and camera-to-spindle calibration.
+
+One instruction at a time, few buttons, live image with crosshair and a green circle on the found
+cross. The windows are not modal, so the machine panel on the right of the main window stays usable;
+each window also has its own small steering cross.
+"""
+from dataclasses import asdict
+import logging
+
+import cv2 as cv
+import numpy as np
+from PySide6.QtCore import QTimer
+from PySide6.QtWidgets import QComboBox, QDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
+
+from .plate_teach import (LABELS, LABELS_D, CentreCalibration, NeedClick, NotFound, PlateRun, carry_origin,
+                          plate_pose, relative_measurement, taught_geometry)
+from .store import Carrier
+from .vision import find_cross
+from .widgets import JogPanel, LiveImage, note
+from .workflow import Measurement, inspect_burst
+
+LOG = logging.getLogger(__name__)
+CAMERA_TAG = "kamera"
+SAFETY = "Die Maschine fährt jetzt selbst in X/Y auf der jetzigen Höhe. Weg frei und Spindel aus?"
+
+
+def _big(text, callback, primary=False):
+    widget = QPushButton(text)
+    widget.setMinimumHeight(42)
+    if primary:
+        widget.setObjectName("primary")
+    widget.clicked.connect(callback)
+    return widget
+
+
+def distance_deviations(references, points):
+    """Measured minus taught distances A–B, A–C, B–C as text, e.g. 'A–B -0.03, A–C +0.07, B–C +0.30 mm'."""
+    ref, seen = np.asarray(references, float), np.asarray(points, float)
+    count = min(len(ref), len(seen))
+    parts = []
+    for i in range(count):
+        for j in range(i + 1, count):
+            delta = np.linalg.norm(seen[i] - seen[j]) - np.linalg.norm(ref[i] - ref[j])
+            parts.append(f"{LABELS_D[i]}–{LABELS_D[j]} {delta:+.2f}")
+    return ", ".join(parts) + " mm"
+
+
+class CameraWindow(QDialog):
+    """Common frame: instruction on the left, live image and steering cross on the right."""
+
+    def __init__(self, window, title):
+        super().__init__(window)
+        self.window = window
+        self.setWindowTitle(title)
+        self.setModal(False)
+        self.resize(1100, 680)
+        self.busy_text = ""
+        self.pending = False
+        self.armed_once = False
+        self.detect_tick = 0
+        root = QHBoxLayout(self)
+        left = QVBoxLayout()
+        root.addLayout(left, 2)
+        self.heading = QLabel(title)
+        self.heading.setObjectName("title")
+        left.addWidget(self.heading)
+        self.instruction = note("")
+        self.instruction.setStyleSheet("font-size: 15px; padding: 6px 0;")
+        left.addWidget(self.instruction)
+        self.steps = QVBoxLayout()
+        left.addLayout(self.steps)
+        self.message = note("")
+        self.message.setStyleSheet("padding: 8px; border-radius: 5px;")
+        self.message.setMinimumHeight(70)
+        left.addWidget(self.message)
+        self.buttons = QVBoxLayout()
+        left.addLayout(self.buttons)
+        left.addStretch()
+        bottom = QHBoxLayout()
+        left.addLayout(bottom)
+        bottom.addStretch()
+        bottom.addWidget(_big("Schließen", self.close))
+        right = QVBoxLayout()
+        root.addLayout(right, 3)
+        self.live = LiveImage()
+        self.live.big_crosshair = True
+        self.live.setMinimumSize(560, 340)
+        right.addWidget(self.live, 1)
+        self.jog = JogPanel(window, compact=True)
+        right.addWidget(self.jog)
+        self.live.clicked.connect(self.on_click)
+        self.click = None
+        window.live_views.add(self.live)
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.tick)
+        self.timer.start(200)
+
+    # -- helpers ------------------------------------------------------------------------------
+    def say(self, text, kind="info"):
+        colours = {"info": "#e2efee", "error": "#f6dcdc", "ok": "#dcefdc", "busy": "#fff3d6"}
+        self.message.setStyleSheet(f"padding: 8px; border-radius: 5px; background: {colours[kind]};")
+        self.message.setText(text)
+
+    def progress(self, text):
+        """Called from the worker thread: only store, the timer shows it."""
+        self.busy_text = text
+
+    def confirm_motion(self):
+        link = self.window.link
+        if self.armed_once or self.window.simulation or link is not None and link.attended:
+            self.armed_once = True
+            return True
+        self.armed_once = self.window.ask("Maschine fährt selbst", SAFETY)
+        return self.armed_once
+
+    def feed(self):
+        return min(float(self.window.side_jog.feed.value()), self.window.link_cfg["camera_feed"])
+
+    def run(self, operation, done):
+        """Background job. Errors are shown in this window instead of a separate message box."""
+        def job():
+            try:
+                return ("ok", operation())
+            except (NotFound, NeedClick) as error:
+                return ("missing", error)
+            except Exception as error:  # shown to the operator in this window
+                LOG.exception("Kamera-Ablauf fehlgeschlagen")
+                return ("error", error)
+
+        def finished(result):
+            kind, value = result
+            self.pending = False
+            self.busy_text = ""
+            if kind == "error":
+                self.window.status(str(value))
+                self.say(str(value), "error")
+            else:
+                done(kind, value)
+            self.refresh()
+
+        self.say("Bitte warten …", "busy")
+        self.pending = True
+        self.window.guard(lambda: self.window.submit(job, finished, visible=False))
+
+    def tick(self):
+        busy = self.window.job is not None
+        if not busy and self.pending:
+            self.pending = False
+            self.busy_text = ""
+            self.say("Abgebrochen. Rechts neu verbinden und freigeben, dann von vorn.",
+                     "error")
+        if busy and self.busy_text:
+            self.say(self.busy_text, "busy")
+        for index in range(self.buttons.count()):
+            widget = self.buttons.itemAt(index).widget()
+            if widget is not None:
+                widget.setEnabled(not busy)
+        self.detect_tick += 1
+        if self.detect_tick % 3 == 0 and not busy:
+            self.detect()
+
+    def on_click(self, u, v):
+        if self.window.job is not None:
+            return
+        self.click = (float(u), float(v))
+        self.clicked()
+
+    def clicked(self):
+        self.say("Klickpunkt gesetzt.", "info")
+
+    def detect(self):
+        """Mark a cross in the live image so the operator sees whether the camera finds it."""
+        frame = getattr(self.window, "shown_frame", None)
+        if frame is None:
+            self.live.marks, self.live.caption = [], "Kein Kamerabild"
+            return
+        factor = 2 if frame.shape[1] > 1000 else 1  # half size is enough for the hint and keeps the UI fluid
+        small = frame if factor == 1 else cv.resize(frame, (frame.shape[1] // 2, frame.shape[0] // 2),
+                                                    interpolation=cv.INTER_AREA)
+        hit = find_cross(small)
+        if hit is None:
+            self.live.marks = []
+            self.live.caption = "Kein Kreuz erkannt"
+        else:
+            u, v = hit.center[0] * factor, hit.center[1] * factor
+            self.live.marks = [(u, v, "#3ee05a")]
+            off = np.hypot(u - (frame.shape[1] - 1) / 2, v - (frame.shape[0] - 1) / 2)
+            self.live.caption = ("Kreuz erkannt ✓" if off < 0.25 * min(frame.shape[:2])
+                                 else "Kreuz erkannt · näher zur Mitte fahren")
+        if self.click is not None:
+            self.live.marks = self.live.marks + [(self.click[0], self.click[1], "#3a8dff")]
+        self.live.update()
+
+    def closeEvent(self, event):
+        self.timer.stop()
+        self.window.live_views.discard(self.live)
+        super().closeEvent(event)
+
+    def refresh(self):
+        pass
+
+    def set_buttons(self, items):
+        while self.buttons.count():
+            widget = self.buttons.takeAt(0).widget()
+            if widget is not None:
+                widget.hide()
+                widget.setParent(None)
+                widget.deleteLater()
+        for text, callback, primary in items:
+            self.buttons.addWidget(_big(text, lambda _=False, c=callback: self.window.guard(c), primary))
+
+
+class PlateWindow(CameraWindow):
+    """mode "teach": new geometry from the camera. mode "null": find the plate on the machine now."""
+
+    def __init__(self, window, carrier, mode):
+        self.mode, self.carrier = mode, carrier
+        super().__init__(window, ("Platte mit Kamera einlernen" if mode == "teach" else "Platte nullen")
+                         + f" · {carrier.name}")
+        self.plate = None
+        self.waiting = "A"
+        self.result = None
+        self.labels = {}
+        self.has_d = len(carrier.references) == 4
+        for label, where in zip(LABELS_D, ("unten links", "oben links", "unten rechts", "oben rechts")):
+            row = QLabel(f"Kreuz {label} ({where}): offen")
+            row.setObjectName("state")
+            self.steps.addWidget(row)
+            self.labels[label] = (row, where)
+        if not self.has_d and (mode == "null" or not window.has("cross_d")):
+            self.labels.pop("D")[0].hide()
+        self.origin_choice = QComboBox()
+        self.origin_choice.setVisible(False)
+        self.steps.addWidget(self.origin_choice)
+        self.refresh()
+
+    # -- flow ------------------------------------------------------------------------------
+    def refresh(self):
+        for label, (row, where) in self.labels.items():
+            reading = self.plate.readings.get(label) if self.plate else None
+            wanted = self.plate.labels if self.plate else (LABELS_D if self.has_d else LABELS)
+            row.setText(f"Kreuz {label} ({where}): " + ("✓" if reading else
+                                                        "offen" if label in wanted else "optional"))
+        if self.result is not None:
+            self.show_result()
+            return
+        label, where = self.waiting, self.labels[self.waiting][1]
+        if self.mode == "null" and self.waiting == "A":
+            self.instruction.setText(
+                f"Kamera ungefähr über Kreuz A ({where}) fahren, bis ein grüner Kreis erscheint. Dann „Los“.")
+            self.set_buttons([("Los", lambda: self.find(label), True),
+                              ("A steht genau im Fadenkreuz", lambda: self.find(label, manual=True), False)])
+        elif self.mode == "null":
+            self.instruction.setText(
+                f"Kreuz {label} ({where}) nicht erkannt. Näher heranfahren oder im Bild auf die Kreuzmitte klicken, "
+                "dann noch einmal suchen.")
+            self.set_buttons([(f"{label} hier suchen", lambda: self.find(label), True),
+                              (f"{label} steht genau im Fadenkreuz", lambda: self.find(label, manual=True), False),
+                              ("Von vorn beginnen", self.restart, False)])
+        else:
+            first = " Z danach nicht mehr verstellen." if label == "A" else ""
+            self.instruction.setText(
+                f"Kamera ungefähr über Kreuz {label} ({where}) fahren, bis ein grüner Kreis erscheint. Dann "
+                f"„{label} hier suchen“.{first}\n\nKein grüner Kreis? Im Bild auf die Kreuzmitte klicken.")
+            buttons = [(f"{label} hier suchen", lambda: self.find(label), True),
+                       (f"{label} steht genau im Fadenkreuz", lambda: self.find(label, manual=True), False)]
+            if label == "D":
+                buttons.append(("Ohne D weiter", self.drop_d, False))
+            if label != "A":
+                buttons.append(("Von vorn beginnen", self.restart, False))
+            self.set_buttons(buttons)
+
+    def restart(self):
+        self.plate, self.waiting, self.result, self.click = None, "A", None, None
+        self.origin_choice.setVisible(False)
+        self.say("")
+        self.refresh()
+
+    def geometry(self, carrier):
+        return carrier.references if self.mode == "null" else None
+
+    def find(self, label, manual=False):
+        window = self.window
+        client = window.link_required(armed=True)
+        window.machine_coordinates()
+        intrinsics, plane = window.camera_plane()
+        planes = window.camera_planes()
+        if not self.confirm_motion():
+            return
+        auto = self.mode == "null"
+        carriers = window.usable_carriers() if auto and label == "A" and window.auto_id.isChecked() else []
+        feed = self.feed()
+        hint, self.click = self.click, None
+
+        def operation():
+            found = self.carrier
+            if self.plate is None:
+                if carriers:
+                    try:
+                        seen = inspect_burst(window.camera, window.camera.burst(client.abort), intrinsics,
+                                             {True, False})
+                        ids = {key for _, key in seen}
+                        hits = [c for c in carriers if ids.intersection(c.marker_ids)]
+                        if len(hits) == 1:
+                            found = hits[0]
+                    except Exception:
+                        pass  # no QR code in view: keep the chosen plate
+                self.plate = PlateRun(window.camera, client, plane, intrinsics, feed, self.geometry(found),
+                                      folder=window.directory, progress=self.progress, planes=planes)
+            if manual:
+                self.plate.take_centre(label)
+            else:
+                self.progress(f"Kreuz {label} suchen …")
+                self.plate.centre_on(label, near=hint, search=0.12 if hint else 1.0)
+            if auto:
+                for next_label in self.plate.labels:
+                    if next_label not in self.plate.readings:
+                        self.plate.drive_to(next_label)
+            if self.plate.complete():
+                self.plate.check_return()
+            return found
+
+        def done(kind, value):
+            if kind == "missing":
+                self.waiting = value.label
+                self.say(str(value), "error")
+                return
+            if value is not self.carrier:
+                self.carrier = value
+                window.select_carrier(value.id)
+                self.setWindowTitle(f"Platte nullen · {value.name}")
+                self.heading.setText(self.windowTitle())
+            if self.plate.complete():
+                self.finish()
+            else:
+                self.waiting = next(l for l in self.plate.labels if l not in self.plate.readings)
+                self.say(f"Kreuz {label} gefunden.", "ok")
+
+        self.run(operation, done)
+
+    def finish(self):
+        points = self.plate.points()
+        deviations = distance_deviations(self.carrier.references, points)
+        LOG.info("Kreuze gemessen %s · %s", " ".join(f"{l}=({x:.3f}, {y:.3f})" for l, (x, y) in zip(LABELS_D, points)),
+                 deviations)
+        problem = self.plate.drift_problem()
+        if problem:
+            LOG.warning("Messung verworfen: %s", problem)
+            self.restart()
+            self.say(problem, "error")
+            return
+        if self.mode == "null":
+            try:
+                self.result = relative_measurement(self.carrier, points, Measurement)
+            except ValueError as error:
+                text = str(error)
+                LOG.warning("Platte nullen abgelehnt: %s · %s", text, deviations)
+                if "Referenzabstände" in text or "Restfehler" in text:
+                    text += (f". Abweichung zum Einlernen: {deviations}. Noch einmal versuchen. Bleibt es so, die "
+                             "Platte neu einlernen.")
+                self.restart()
+                self.say(text, "error")
+                return
+            self.window.accept_plate(self.carrier, self.result, plate_pose(self.carrier.references, points))
+        else:
+            try:
+                refs = taught_geometry(points)
+            except ValueError as error:
+                self.restart()
+                self.say(str(error), "error")
+                return
+            self.result = refs
+            self.origin_choice.clear()
+            if self.carrier.calibration_tag:
+                origin, error = carry_origin(self.carrier.references, self.carrier.origin, refs)
+                if origin is not None:
+                    self.origin_choice.addItem("Nullpunkt wie bisher", origin)
+            self.origin_choice.addItem("Nullpunkt auf Kreuz A", list(refs[0]))
+            self.origin_choice.setVisible(True)
+        self.refresh()
+
+    def show_result(self):
+        if self.mode == "null":
+            alignment = self.result.alignment
+            self.instruction.setText("Fertig. Weiter mit „Programm ausrichten“.")
+            self.say(f"✓ Platte {self.carrier.name} genullt\nDrehung {alignment.angle:+.2f}° · Abweichung "
+                     f"{alignment.distance_error:.2f} mm\n"
+                     + (alignment.correction_text() + "\n" if alignment.linear is not None else "")
+                     + " ".join(self.plate.notes), "ok")
+            self.set_buttons([("Fertig", self.close, True),
+                              ("Kontrolle: Fräser über Kreuz A fahren", self.tip_over_a, False),
+                              ("Nochmal nullen", self.restart, False)])
+        else:
+            points = [np.asarray(p) for p in self.result]
+            names = LABELS_D[:len(points)]
+            self.instruction.setText(
+                "Alle Kreuze gefunden. Nullpunkt wählen und speichern. Liegt er woanders, danach unter „Platten“ "
+                "mit „Nullpunkt hier“ festlegen.")
+            self.say(" · ".join(f"Abstand {names[i]}–{names[j]} {np.linalg.norm(points[j] - points[i]):.2f} mm"
+                                for i in range(len(points)) for j in range(i + 1, len(points))), "ok")
+            buttons = [("Speichern", self.save, True)]
+            if len(points) == 3 and self.window.has("cross_d"):
+                buttons.append(("Kreuz D dazunehmen", self.add_d, False))
+            buttons.append(("Von vorn beginnen", self.restart, False))
+            self.set_buttons(buttons)
+
+    def add_d(self):
+        """Teaching: after A, B, C also find the optional cross D (top right)."""
+        self.plate.labels = LABELS_D
+        self.result, self.waiting = None, "D"
+        self.origin_choice.setVisible(False)
+        self.say("")
+        self.refresh()
+
+    def drop_d(self):
+        self.plate.labels = LABELS
+        self.plate.readings.pop("D", None)
+        self.waiting = "A"
+        self.finish()
+
+    def save(self):
+        origin = self.origin_choice.currentData()
+        updated = Carrier(**(asdict(self.carrier) | {"references": self.result, "origin": origin,
+                                                     "calibration_tag": CAMERA_TAG}))
+        self.window.save_carrier(updated, self.carrier.id)
+        self.window.set_plate_pose(updated.id, np.eye(2), np.zeros(2))
+        self.window.status(f"Platte {updated.name} eingelernt.")
+        self.close()
+
+    def tip_over_a(self):
+        client = self.window.link_required(armed=True)
+        point = self.plate.readings["A"].point
+        if not self.window.simulation and not client.attended and not self.window.ask(
+                "Kontrolle", "Der Fräser fährt in X/Y über Kreuz A. Weg frei und Spindel aus?"):
+            return
+
+        def done(kind, _):
+            self.say("Der Fräser sollte jetzt genau über Kreuz A stehen.", "ok")
+
+        self.run(lambda: self.plate._travel(point), done)
+
+
+class SpindleWindow(CameraWindow):
+    """Camera-to-spindle offset: tip over a cross by hand, then the camera looks at the same cross from a
+    few positions close to the image centre. Recognition is automatic; if it fails the operator clicks."""
+
+    def __init__(self, window):
+        super().__init__(window, "Kamera zur Spindel")
+        self.tip = None
+        self.calibration = None
+        self.need_click = None
+        self.keep = []
+        self.rows = []
+        for text in ("1  Fräserspitze über ein Kreuz", "2  Kamera über das Kreuz",
+                     "3  Kleine Fahrten um das Kreuz"):
+            row = QLabel(text)
+            row.setObjectName("state")
+            self.steps.addWidget(row)
+            self.rows.append((row, text))
+        self.done_text = ""
+        self.refresh()
+
+    def refresh(self):
+        stage = 3 if self.done_text else (0 if self.tip is None else (2 if self.calibration else 1))
+        for index, (row, text) in enumerate(self.rows):
+            mark = "✓ " if index < stage else ("➜ " if index == stage else "   ")
+            row.setText(mark + text)
+        if self.done_text:
+            self.instruction.setText("Fertig. Gilt, solange die Kamera nicht verstellt wird.")
+            self.say(self.done_text, "ok")
+            self.set_buttons([("Fertig", self.close, True),
+                              ("Zweite Höhe dazunehmen (optional)", self.second_height, False)])
+        elif self.tip is None:
+            self.instruction.setText(
+                "Ein Kreuz fest auf den Tisch legen. Die Fräserspitze genau über die Kreuzmitte fahren, knapp darüber.")
+            self.set_buttons([("Spitze steht über der Kreuzmitte", self.capture_tip, True)])
+        elif self.need_click is not None:
+            self.instruction.setText(
+                f"Position {self.need_click} von 11: Kreuz nicht erkannt. Im Bild genau auf die Kreuzmitte klicken.")
+            buttons = [("Abbrechen und von vorn", self.reset_tip, False)]
+            if self.need_click == 1:
+                buttons.insert(0, ("Kreuz steht genau im Fadenkreuz", lambda: self.calibrate(True), False))
+            self.set_buttons(buttons)
+        else:
+            self.instruction.setText(
+                "Z hochfahren, bis das Kreuz im Bild scharf ist. Dann die Kamera ungefähr über das Kreuz fahren, bis "
+                "ein grüner Kreis erscheint, und „Einlernen“ drücken.\n\n"
+                "Kein grüner Kreis? Im Bild auf die Kreuzmitte klicken.")
+            self.set_buttons([("Einlernen", lambda: self.calibrate(False), True),
+                              ("Kreuz steht genau im Fadenkreuz", lambda: self.calibrate(True), False),
+                              ("Spitze nochmal setzen", self.reset_tip, False)])
+
+    def second_height(self):
+        """Keep the first result, repeat step 2 and 3 on another Z. Plate nulling then follows the height."""
+        self.keep = self.window.camera_planes()[-1:]
+        self.done_text, self.calibration = "", None
+        self.say("Zweite Höhe: Z um 5 bis 10 mm verstellen, sonst nichts. Dann wieder „Einlernen“.", "info")
+        self.refresh()
+
+    def reset_tip(self):
+        self.keep = []
+        self.tip, self.calibration, self.need_click, self.click = None, None, None, None
+        self.say("")
+        self.refresh()
+
+    def capture_tip(self):
+        client = self.window.link_required()
+
+        def done(kind, position):
+            self.tip = (tuple(float(v) for v in position), client)
+            self.window.on_position(position)
+            self.say("Spitze gemerkt.", "ok")
+
+        self.run(client.stable_position, done)
+
+    def clicked(self):
+        if self.need_click is None:
+            super().clicked()
+            return
+        self.window.guard(self.continue_with_click)
+
+    def calibrate(self, manual):
+        window = self.window
+        client = window.link_required(armed=True)
+        position, session = self.tip
+        if session is not client:
+            self.reset_tip()
+            raise ValueError("Verbindung wurde neu aufgebaut. Spitze noch einmal über das Kreuz setzen.")
+        here = window.last_xyz
+        if not client.attended and here is not None and here[2] <= position[2] + 1:
+            raise ValueError("Erst Z hochfahren, bis das Kreuz scharf ist")
+        if not self.confirm_motion():
+            return
+        lens = window.calibration.get("intrinsics")
+        if lens:
+            window.check_calibration_camera()
+        hint, self.click = self.click, None
+        self.calibration = CentreCalibration(window.camera, client, position[:2], lens, self.feed(),
+                                             folder=window.directory, progress=self.progress)
+        calibration = self.calibration
+
+        def operation():
+            calibration.begin(manual=manual, clicked=hint)
+            return calibration.run()
+
+        self.run(operation, self.finished)
+
+    def continue_with_click(self):
+        click, self.click = self.click, None
+        number, self.need_click = self.need_click, None
+        calibration = self.calibration
+
+        def operation():
+            if number == 1:
+                calibration.begin(clicked=click)
+                return calibration.run()
+            return calibration.run(clicked=click)
+
+        self.run(operation, self.finished)
+
+    def finished(self, kind, value):
+        if kind == "missing":
+            self.need_click = value.number
+            self.say(str(value), "error")
+            return
+        lens = self.window.calibration.get("intrinsics")
+        value["tip_z"] = self.tip[0][2]
+        planes = [p for p in self.keep if abs(p["z"] - value["z"]) > 2] + [value]
+        self.keep = []
+        self.window.save_calibration({"intrinsics": lens, "planes": planes, "camera": self.window.camera_identity()})
+        note_click = f" · {value['clicked']} per Klick" if value.get("clicked") else ""
+        if len(planes) > 1:
+            note_click += " · zwei Höhen"
+        self.done_text = (f"✓ Kamera eingelernt · Kontrolle {value['control_mm']:.3f} mm · Wiederholung "
+                          f"{value['repeat_mm']:.3f} mm{note_click}")

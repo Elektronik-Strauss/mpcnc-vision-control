@@ -1,0 +1,10 @@
+name: Wunsch
+description: Idee oder Verbesserung
+labels: [enhancement]
+body:
+  - type: textarea
+    id: wunsch
+    attributes:
+      label: Was möchtest du tun können, und wofür?
+    validations:
+      required: true
