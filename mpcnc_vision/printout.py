@@ -261,6 +261,44 @@ def write_chessboards(path, boards=CHESSBOARDS):
         sheet.finish()
 
 
+CODES = (6, 7)      # columns and rows of the sheet with single codes
+
+
+def write_code_sheet(path, numbers, code_mm=16.0):
+    """One A4 page with single codes, each as large as a plate cross, to cut out: one per plate."""
+    sheet = Sheet(path)
+    try:
+        sheet.heading(tr("QR-Codes für Platten"),
+                      tr("A4 · Drucken mit 100 % bzw. „Tatsächliche Größe“, NICHT „An Seite anpassen“"))
+        sheet.text(tr("Einen Code mit seinem weißen Rand ausschneiden und flach auf die Platte kleben, am besten bei "
+                      "allen Platten an dieselbe Stelle. Jeden Code nur einmal verwenden. Danach in der App beim "
+                      "Einlernen oder nach dem Nullen „QR-Code dazunehmen“."), 10, gap=6)
+        columns, rows = CODES
+        box = (PAGE_W - 2 * LEFT) / columns
+        top = sheet.y
+        for index, number in enumerate(numbers[:columns * rows]):
+            x, y = LEFT + index % columns * box, top + index // columns * (box + 2)
+            tile = marker_tile(number, precision=False)
+            height, width = tile.shape
+            image = QImage(tile.data, width, height, tile.strides[0], QImage.Format.Format_Grayscale8).copy()
+            size = code_mm * width / SIZE
+            sheet.painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)
+            sheet.painter.drawImage(sheet.rect(x + (box - size) / 2, y + 1, size, size), image)
+            font = QFont("Arial")
+            font.setPointSizeF(9)
+            sheet.painter.setFont(font)
+            sheet.painter.setPen(Qt.GlobalColor.black)
+            sheet.painter.drawText(sheet.rect(x, y + size + 0.5, box, 5), int(Qt.AlignmentFlag.AlignCenter),
+                                   tr("Nr. {}").format(number))
+            for x1, y1, x2, y2 in ((x, y, x + box, y), (x + box, y, x + box, y + box),
+                                   (x + box, y + box, x, y + box), (x, y + box, x, y)):
+                sheet.line(x1, y1, x2, y2, 0.15, dashed=True)
+        if top + rows * (box + 2) > PAGE_H - 8:
+            raise ValueError(tr("QR-Codes passen nicht auf eine A4-Seite"))
+    finally:
+        sheet.finish()
+
+
 def write_cross_sheet(path, arm_mm=8.0, line_mm=0.5):
     """One A4 page with the four plate crosses A, B, C and the optional D, to cut out and stick on a plate.
 

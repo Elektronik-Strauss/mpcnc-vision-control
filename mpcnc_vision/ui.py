@@ -21,7 +21,7 @@ from .camera_assist import CAMERA_TAG, MarkWindow, PlateWindow, SpindleWindow
 from .cross_calibration import calibrate_with_cross
 from .calibration_ui import calibration_summary, intrinsics_inputs, PlaneDialog
 from .camera import Camera, DEMO_IDS, DEMO_REFERENCE, undistort, write_image
-from .controllers.base import LinkError
+from .controllers.base import Cancelled, LinkError
 from .controllers.grbl import Grbl
 from .controllers.marlin import Marlin
 from .controllers.transport import open_transport
@@ -36,17 +36,18 @@ from .sheet_ui import WorkpieceSheetDialog
 from .guided_ui import GuidedPlaneDialog, IntrinsicsDialog
 from .height_ui import HeightPanel
 from .panels import Panels
+from .plate_codes import PlateCodes
 from .pages import CarrierPage, SettingsPage, big_button, card, more_menu
 from .sender_ui import GCODE_FILES, SenderPage
 from .safety import Limits
 from .devices import list_cameras, list_ports, position_among, resolve_index
-from .printout import SETUP_MARKER, write_chessboards, write_cross_sheet, write_print_pack
+from .printout import SETUP_MARKER, write_chessboards, write_code_sheet, write_cross_sheet, write_print_pack
 from .setup_ui import SetupDialog
 from .store import (Carrier, DEFAULT_CAMERA, DEFAULT_LINK, load_settings, measurement_camera, read, save,
                     save_settings, validate_camera, validate_link)
 from .theme import CSS, apply_light_theme, narrow_combo, scrolling
 from .vision import marker_tile
-from .widgets import Job, JogPanel, LiveImage, Toast, button, note
+from .widgets import Job, JogPanel, LiveImage, PhotoDialog, Toast, button, note
 from .workflow import (apply_correction, capture_groups, inspect_burst, is_aligned_output, make_measurement,
                        realign_program, signature)
 
@@ -77,6 +78,7 @@ class MainWindow(QMainWindow):
         self.calibration = read(self.cal_path, {"intrinsics": None, "planes": []})
         self.carriers = {row["id"]: Carrier(**row) for row in read(self.carriers_path, [])}
         self.validate_carriers(self.carriers)
+        self.codes = PlateCodes(self.directory)
         self.camera = self.link = None
         self.spindle_refs = {}
         self.live_views = set()     # live images of open camera windows
@@ -97,6 +99,7 @@ class MainWindow(QMainWindow):
         self.last_xyz = None
         self.guided_state = None
         self.job = None
+        self.job_poll = self.accepting = False
         self.last_watch = time.monotonic()
         self.pool = QThreadPool(self)
         self.pool.setMaxThreadCount(1)
@@ -135,7 +138,8 @@ class MainWindow(QMainWindow):
         header.addWidget(self.rescan)
         stop = button(tr("STOPP"), self.abort)
         stop.setObjectName("abort")
-        stop.setToolTip(tr("Hält die Maschine an. Ersetzt nicht den Not-Aus."))
+        stop.setToolTip(tr("Hält die Maschine an und sperrt die Verbindung, danach neu verbinden und nullen. Nur den "
+                           "Vorgang beenden: „Anhalten“ im Steuerkreuz. Ersetzt nicht den Not-Aus."))
         header.addWidget(stop)
         body = QHBoxLayout()
         root.addLayout(body, 1)
@@ -533,18 +537,58 @@ class MainWindow(QMainWindow):
         Toast(active if isinstance(active, (QMainWindow, QDialog)) else self, text)
 
     def guard(self, callback):
+        if self.job is not None and self.job_poll:       # only the position is being read: a moment later
+            QTimer.singleShot(20, self, lambda: self.guard(callback))
+            return
         if self.job is not None:
             self.status(tr("Bitte warten, die Maschine ist noch beschäftigt."))
             return
         try:
             callback()
+        except Cancelled as error:
+            self.status(str(error))
         except Exception as error:
             LOG.exception("Bedienaktion fehlgeschlagen")
             self.status(str(error))
             if not self.smoke:
                 QMessageBox.warning(self, "MPCNC Vision Control", str(error))
 
-    def submit(self, operation, accepted, *, visible=True):
+    # -- "Anhalten": end the current operation, keep the session ------------------------------------
+    def routine_running(self):
+        return not self.program_running() and (self.jog_keep.isActive() or self.job is not None and not self.job_poll)
+
+    def halt(self):
+        """The machine stops at once, whatever it does. Connection, position and zero stay."""
+        if self.program_running():
+            self.sender_page.pause()
+            self.status(tr("Programm angehalten. Auf der Seite „Sender“ weiter oder abbrechen."))
+            return
+        self.arrow_keys.release()
+        if self.jog_keep.isActive():
+            self.jog_hold_stop()
+        elif self.job is not None and self.link is not None:
+            self.link.halt()                 # every routine asks for it, see Controller.check_cancel
+            if not self.job_poll:
+                self.status(tr("Wird angehalten …"))
+
+    def halted(self):
+        return self.link is not None and self.link.cancel.is_set() and not self.link.abort.is_set()
+
+    def reason(self, error):
+        """What ended an operation: waiting for the camera reports "Anhalten" as a camera error."""
+        return Cancelled() if self.halted() else error
+
+    def read_after_halt(self):
+        """Show where the machine stands now."""
+        link = self.link
+        if self.job is None and link is not None and link.checked and not link.abort.is_set():
+            self.submit(link.position, self.on_position, visible=False, poll=True)
+
+    def submit(self, operation, accepted, *, visible=True, poll=False):
+        if not poll and self.accepting and self.halted():       # pressed at the very end of the step before: no next step
+            raise Cancelled()
+        if self.link is not None:
+            self.link.ready_again()
         if visible and self.program_running():     # would grey out the pause button
             raise ValueError(tr("Ein Programm läuft. Erst abbrechen oder das Ende abwarten."))
         if visible:
@@ -555,6 +599,7 @@ class MainWindow(QMainWindow):
         self.last_watch = time.monotonic()
         job = Job(operation)
         self.job = job
+        self.job_poll = poll
         self.job_accepted = accepted
         self.job_visible = visible
         job.signals.finished.connect(self.job_complete, Qt.ConnectionType.QueuedConnection)
@@ -576,11 +621,21 @@ class MainWindow(QMainWindow):
             self.reset_measurement()
             self.status(tr("Sitzung gesperrt. Neu verbinden."))
             return
-        self.guard(lambda: self.job_accepted(value))
+        self.accepting = True
+        try:
+            self.guard(lambda: self.job_accepted(value))
+        finally:
+            self.accepting = False
 
     @Slot(str)
     def job_failed(self, message):
         self.finish_job()
+        if self.halted():
+            message = str(Cancelled())
+            self.status(message)
+            self.read_after_halt()
+            Toast(self, message)
+            return
         if self.link is not None and self.link.abort.is_set():
             self.reset_measurement()
         self.status(message)
@@ -854,7 +909,10 @@ class MainWindow(QMainWindow):
         try:
             if self.job is not None:
                 raise ValueError(tr("Bitte warten, die Maschine ist noch beschäftigt"))
+            if self.accepting and self.halted():
+                raise Cancelled()
             client, limits = self.jog_client()
+            client.ready_again()
             client.jog_start(direction, min(feed, limits.max_feed) if limits else feed, limits)
             self.jog_keep.start(int(client.JOG_TICK * 1000))
             self.status(tr("Fährt … loslassen zum Anhalten"))
@@ -1194,20 +1252,24 @@ class MainWindow(QMainWindow):
         if here is None:
             raise ValueError(tr("Position wird gelesen …"))
         size = (self.camera_cfg["width"], self.camera_cfg["height"])
-        view = self.camera_view(here[2])
         points = np.array([*carrier.references, carrier.origin], float)
         pieces = self.plate_program(carrier)
         if pieces is not None and len(pieces):
             points = np.vstack((points, pieces.reshape(-1, 2)))
         low, high = points.min(axis=0) - 15, points.max(axis=0) + 15
         corners = np.array([[x, y] for x in (low[0], high[0]) for y in (low[1], high[1])]) @ pose[0].T + pose[1]
-        places = scan_positions(corners.min(axis=0), corners.max(axis=0), field(view, size))
+        area = corners.min(axis=0), corners.max(axis=0)
         limits = Limits(**carrier.limits) if carrier.limits else None
         feed = min(self.link_cfg["camera_feed"], limits.max_feed) if limits else self.link_cfg["camera_feed"]
-        if not self.simulation and not self.ask(
-                tr("Platte fotografieren"), tr("Die Maschine fährt auf der jetzigen Höhe {} Stellen ab. Weg frei und "
-                                           "Spindel aus?").format(len(places))):
-            return
+        rise = 0.0
+        if not self.simulation:
+            tip = here[2] - client.wco[2] if "Z" in client.zeroed else None
+            dialog = PhotoDialog(self, area[1] - area[0], tip)
+            if dialog.exec() != QDialog.DialogCode.Accepted:
+                return
+            rise = dialog.rise.value()
+        view = self.camera_view(here[2] + rise)
+        places = scan_positions(*area, field(view, size))
         offset = apply(view, [image_centre(self.camera)])[0]
         plate = np.eye(3)
         plate[:2, :2], plate[:2, 2] = pose
@@ -1215,6 +1277,8 @@ class MainWindow(QMainWindow):
 
         def run():
             photo, skipped = PlatePhoto(low, high), 0
+            if rise > 0:
+                client.jog_step({"Z": rise}, min(feed, 400.0), limits)
             for number, place in enumerate(places, 1):
                 self.worker_text = tr("Platte fotografieren: Bild {} von {}").format(number, len(places))
                 try:
@@ -1224,8 +1288,7 @@ class MainWindow(QMainWindow):
                     continue
                 since = time.monotonic() + settle
                 while (entry := camera.latest()) is None or entry[0] < since:
-                    if client.abort.wait(0.05):
-                        raise LinkError(tr("STOPP gedrückt"))
+                    client.pause(0.05)
                     if time.monotonic() > since + 5:
                         raise ValueError(camera.error or tr("Kein aktuelles Kamerabild"))
                 photo.add(undistort(entry[1], intrinsics), np.linalg.inv(plate) @ shifted(view, position[:2]))
@@ -1684,14 +1747,19 @@ class MainWindow(QMainWindow):
             apply_correction(client, measurement, journal, absolute, work, baseline,
                              max_age=max_age, surface=surface)
             # Park over the workpiece zero, so that the operator sees whether it is right.
-            return client.move_to_work_xy((0.0, 0.0), park_feed)
+            try:
+                return client.move_to_work_xy((0.0, 0.0), park_feed), True
+            except Cancelled:                # zero and program are done, only the way there was ended
+                client.ready_again()
+                return client.position(), False
 
         carrier = self.carrier()
 
-        def done(position):
+        def done(result):
+            position, parked = result
             self.mode = "REL"
             self.remember_reuse(client, carrier, measurement)
-            self.applied(client, position, parked=True)
+            self.applied(client, position, parked=parked)
 
         self.submit(run, done)
 
@@ -1758,6 +1826,7 @@ class MainWindow(QMainWindow):
             deadline = time.monotonic() + 15
             pressed = False
             while time.monotonic() < deadline:
+                client.check_cancel()
                 if client.probe_triggered():
                     pressed = True
                 elif pressed:
@@ -1899,6 +1968,8 @@ class MainWindow(QMainWindow):
         self.validate_carriers(updated)
         save(self.carriers_path, [asdict(item) for item in updated.values()])
         before = self.carriers.get(previous) if previous is not None else None
+        if before is not None:
+            self.codes.carrier_changed(before, carrier)
         kept = (self.measurement, self.height.surface, self.height.measured_for, self.height.map.surface,
                 self.use_z.isChecked())
         self.carriers = updated
@@ -2065,6 +2136,7 @@ class MainWindow(QMainWindow):
             updated = {key: item for key, item in self.carriers.items() if key != old.id}
             save(self.carriers_path, [asdict(item) for item in updated.values()])
             self.carriers = updated
+            self.codes.remove(old.id)
             self.refresh_carriers()
 
     def generate_markers(self):
@@ -2090,8 +2162,50 @@ class MainWindow(QMainWindow):
             self.saved(tr("Kamerabild gespeichert"))
 
     def free_marker_ids(self):
+        return self.free_numbers(0)[:3]
+
+    def free_numbers(self, start):
         taken = {key for value in self.carriers.values() for key in value.marker_ids} | {SETUP_MARKER}
-        return [key for key in range(1000) if key not in taken][:3]
+        taken |= {code.number for code in self.codes.codes.values()}
+        return [key for key in range(start, 1000) if key not in taken]
+
+    # -- QR code of a plate, taught by hand (optional) ----------------------------------------
+    def plate_code(self, carrier):
+        return self.codes.of(carrier) if carrier is not None and self.has("labels") else None
+
+    def plate_with_code(self, numbers):
+        """The one plate with a taught code among ``numbers``."""
+        found = [c for c in self.usable_carriers() if (code := self.plate_code(c)) and code.number in numbers]
+        return found[0] if len(found) == 1 else None
+
+    def check_code_free(self, number, carrier):
+        owner = self.codes.owner(number)
+        if owner not in (None, carrier.id) and owner in self.carriers:
+            raise ValueError(tr("QR-Code Nr. {} klebt schon auf „{}“. Jede Platte braucht eine eigene Nummer.").format(
+                                number, self.carriers[owner].name))
+
+    def set_code(self, carrier, number, point):
+        self.check_code_free(number, carrier)
+        self.codes.put(carrier, number, point)
+        self.saved(tr("QR-Code Nr. {} gemerkt. Er wird beim Nullen geprüft.").format(number))
+        self.carrier_page.select(carrier)
+
+    def remove_code(self):
+        carrier = self.carrier()
+        if self.codes.of(carrier) is None:
+            raise ValueError(tr("Für diese Platte ist kein QR-Code eingelernt."))
+        self.codes.remove(carrier.id)
+        self.saved(tr("QR-Code entfernt. Die Platte geht jetzt ohne."))
+        self.carrier_page.select(carrier)
+
+    def code_sheet(self):
+        path, _ = QFileDialog.getSaveFileName(self, tr("QR-Codes speichern"), tr("QR-Codes.pdf"), "PDF (*.pdf)")
+        if not path:
+            return
+        if not path.lower().endswith(".pdf"):
+            path += ".pdf"
+        write_code_sheet(path, self.free_numbers(101))
+        self.saved(tr("QR-Codes gespeichert. Ausdrucken, einen ausschneiden und auf die Platte kleben."))
 
     def print_pack(self):
         path, _ = QFileDialog.getSaveFileName(self, tr("Referenzblatt speichern"), tr("MPCNC-Referenzblatt.pdf"),
@@ -2197,7 +2311,7 @@ class MainWindow(QMainWindow):
 
         def acquire():
             xyz = client.stable_position()
-            raw = self.camera.burst(client.abort)
+            raw = self.camera.burst(client.cancel)
             client.expect_position(xyz, tolerance=.01)
             return xyz, inspect_burst(self.camera, raw, intrinsic, {precision})
 
@@ -2270,7 +2384,9 @@ class MainWindow(QMainWindow):
         if self.camera:
             entry = self.camera.latest()
             if entry is None:
-                self.live.clear()
+                self.shown_frame = None
+                for view in (self.live, *self.live_views):      # no frozen picture that looks alive
+                    view.clear()
                 self.camera_info.setText(self.camera.error or tr("Warte auf Kamerabild …"))
             else:
                 timestamp, raw, focus = entry
@@ -2318,7 +2434,7 @@ class MainWindow(QMainWindow):
             self.camera.busy = busy
         if self.worker_text and self.job is not None:
             self.footer.setText(self.worker_text)
-        self.side_jog.setEnabled(armed and not busy)
+        self.side_jog.set_keys(armed and not busy)
         self.connect_button.setEnabled(not busy)
         if busy:
             self.motion_button.setEnabled(False)
@@ -2329,7 +2445,7 @@ class MainWindow(QMainWindow):
         if (self.job is None and not busy and self.link and self.link.checked and not self.link.abort.is_set()
                 and time.monotonic() - self.last_watch > 4 and not self.smoke
                 and QApplication.activeModalWidget() is None and not self.source.view().isVisible()):
-            self.submit(self.link.position, self.on_position, visible=False)
+            self.submit(self.link.position, self.on_position, visible=False, poll=True)
 
     def closeEvent(self, event):
         if self.program_running():

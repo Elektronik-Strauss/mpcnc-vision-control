@@ -13,8 +13,8 @@ import numpy as np
 
 from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QTransform
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QGridLayout, QHBoxLayout, QLabel, QListWidget,
-                               QListWidgetItem, QProgressBar, QPushButton, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QGridLayout, QHBoxLayout, QInputDialog, QLabel,
+                               QListWidget, QListWidgetItem, QProgressBar, QPushButton, QVBoxLayout, QWidget)
 
 from . import endstops, surface
 from .controllers.base import LinkError
@@ -128,6 +128,7 @@ class PathView(QWidget):
 
 class SenderKeys(QObject):
     """Enter held = start or go on, space = pause, Esc = pause, Esc again = end the program, + and − = feed.
+    While the machine drives by itself without a program, Esc = "Anhalten".
 
     Space and Esc work on every page of the app while a program runs. Starting works only on the sender
     page, so that Enter elsewhere never moves the machine."""
@@ -164,6 +165,10 @@ class SenderKeys(QObject):
                 elif kind == QEvent.Type.KeyRelease:
                     self.timer.stop()
             return True
+        if code == Qt.Key.Key_Escape and page.window.routine_running():
+            if kind == QEvent.Type.KeyPress and not event.isAutoRepeat():
+                page.window.halt()
+            return True
         if running and code in (Qt.Key.Key_Space, Qt.Key.Key_Escape):
             if kind == QEvent.Type.KeyPress and not event.isAutoRepeat():
                 if code == Qt.Key.Key_Escape and page.sender.paused:
@@ -185,7 +190,8 @@ class SenderPage(QWidget):
         self.window = window
         self.sender = Sender()
         self.store = window.directory / "sender.json"
-        self.config = {"button": False, "button_pin": "Z", "surface_wait": True, "known": [], "seconds": {}} | read(self.store, {})
+        self.config = {"button": False, "button_pin": "Z", "surface_wait": True, "known": [], "seconds": {},
+                       "park": None} | read(self.store, {})
         self.job = None
         self.pieces = None          # milling moves of the job for the live image, made when needed
         self.surface = None         # (Surface, link, work zero X/Y): probed heights the program follows
@@ -255,6 +261,18 @@ class SenderPage(QWidget):
         check.setToolTip(tr("Fährt knapp über den Nullpunkt, damit du siehst, ob er noch stimmt."))
         grid.addWidget(check, 1, 1, 1, 2)
         self.zero_buttons += [probe, check]
+        line = QHBoxLayout()
+        box.addLayout(line)
+        self.park_state = QLabel("")
+        self.park_state.setWordWrap(True)
+        line.addWidget(self.park_state, 1)
+        self.park_go = big_button(window, tr("Parken"), self.go_park)
+        self.park_go.setToolTip(tr("Hier wartet der Fräser nach dem Programm, bei Werkzeugwechsel und bei M0. Z fährt "
+                                   "vorher auf die höchste Höhe des Programms. Die Stelle zählt ab X0/Y0."))
+        line.addWidget(self.park_go)
+        line.addWidget(more_menu(window, "…", [(tr("Hier parken"), self.park_here), (tr("Parkposition eingeben"), self.park_enter),
+                                               (tr("Parken wie im Programm"), lambda: self.set_park(None))]))
+        self.show_park()
         self.verdict = QWidget()
         line = QGridLayout(self.verdict)
         line.setContentsMargins(0, 0, 0, 0)
@@ -451,9 +469,10 @@ class SenderPage(QWidget):
         self.sender.give_up()
         self.pieces = None
         try:
-            self.job = SenderJob(path)
+            park = self.config["park"]
+            self.job = SenderJob(path, park=park)
             if self.surface is not None and self.surface[0].covers(surface.cut_bounds(self.job)):
-                self.job = SenderJob(path, surface=self.surface[0])
+                self.job = SenderJob(path, surface=self.surface[0], park=park)
                 self.job.leveled = True
         except (OSError, ValueError) as error:
             self.job = None
@@ -557,6 +576,54 @@ class SenderPage(QWidget):
             self.window.on_position(position, tr("Steht über X0/Y0. Spitze anschauen."))
 
         self.window.submit(lambda: client.check_zero(height, min(feed, 1200.0), min(feed, 400.0)), done,
+                           visible=False)
+
+    # -- parking place -------------------------------------------------------------------------------
+    def show_park(self):
+        park = self.config["park"]
+        self.park_state.setText(tr("Parkt bei X {:g} / Y {:g}").format(*park) if park else tr("Parkt wie im Programm"))
+        self.park_go.setVisible(bool(park))
+
+    def set_park(self, place):
+        self.idle()
+        if self.sender.waiting():
+            raise ValueError(tr("Erst den Werkzeugwechsel oder die Pause beenden."))
+        if place is not None:
+            place = [round(float(value), 2) for value in place]
+            if math.hypot(*place) > 1500:
+                raise ValueError(tr("Die Parkposition ist zu weit vom Nullpunkt weg."))
+        self.config["park"] = place
+        save(self.store, self.config)
+        self.show_park()
+        if self.job is not None:
+            self.load(self.job.path)
+        self.window.saved(tr("Parkposition gespeichert.") if place else tr("Parkt wieder wie im Programm."))
+
+    def park_here(self):
+        client = self.machine()
+        if not {"X", "Y"} <= client.zeroed:
+            raise ValueError(tr("Erst X und Y nullen"))
+        self.window.submit(client.status, lambda state: self.set_park([m - o for m, o in zip(state[1][:2], client.wco)]),
+                           visible=False)
+
+    def park_enter(self):
+        place = []
+        for axis, old in zip("XY", self.config["park"] or (0.0, 0.0)):
+            value, ok = QInputDialog.getDouble(self, tr("Parkposition"), tr("{} in mm, gezählt ab dem Nullpunkt").format(axis),
+                                               old, -1500, 1500, 1)
+            if not ok:
+                return
+            place.append(value)
+        self.set_park(place)
+
+    def drive_to_park(self, client):
+        feed = float(self.window.side_jog.feed.value())
+        return client.go_over(self.config["park"], self.travel_height(), min(feed, 1200.0), min(feed, 400.0))
+
+    def go_park(self):
+        client = self.machine()
+        self.window.submit(lambda: self.drive_to_park(client),
+                           lambda position: self.window.on_position(position, tr("Fräser steht auf der Parkposition.")),
                            visible=False)
 
     def judge(self, fits):
@@ -806,7 +873,13 @@ class SenderPage(QWidget):
             self.window.on_position(client.position(), tr("{}Endschalter geprüft, kein Schrittverlust ({}).").format(
                                                           before, text))
 
-        self.run_switches(lambda c: endstops.check(c, height), done)
+        def operation(client):
+            deviation = endstops.check(client, height)
+            if before and self.config["park"] and not endstops.lost(deviation, client.switch_tolerance):
+                self.drive_to_park(client)
+            return deviation
+
+        self.run_switches(operation, done)
 
     def check_after_program(self, before, tries=30):
         if self.window.job is None and not self.sender.running:
@@ -956,7 +1029,7 @@ class SenderPage(QWidget):
     def stop(self):
         if self.sender.waiting():
             self.sender.give_up()
-            self.window.status(tr("Programm nach dem Werkzeugwechsel nicht fortgesetzt."))
+            self.window.status(tr("Programm nicht fortgesetzt."))
             return
         self.act(self.sender.stop)
 
@@ -1105,7 +1178,12 @@ class SenderPage(QWidget):
             problems, warnings = self.problems()
             self.start_button.setEnabled(not problems)
             name = display_name(self.job.path) if self.job else ""
-            if waiting:
+            if waiting and waiting.pause:
+                text, colour = tr("PAUSE IM PROGRAMM · Weiter mit Enter halten.\nDer Fräser fährt hoch, über die letzte "
+                                  "Stelle und fräst weiter."), "#f6dfc4"
+                if problems:
+                    text += "\n• " + "\n• ".join(problems)
+            elif waiting:
                 text, colour = (tr("WERKZEUGWECHSEL · {} einsetzen\nFräser frei fahren, wechseln, Z an derselben "
                                    "Stelle wie vorher nullen, Tastplatte weg.").format(
                                    waiting.tool or tr("nächstes Werkzeug"))), "#f6dfc4"
@@ -1120,7 +1198,9 @@ class SenderPage(QWidget):
                 text, colour = (tr("Bitte prüfen:\n• ") + "\n• ".join(warnings)
                                 + tr("\nSTART drücken zum Bestätigen, noch einmal zum Losfahren.")), "#f6dfc4"
             else:
-                tools = tr(" · {} Werkzeuge").format(len(self.job.changes) + 1) if self.job.changes else ""
+                tools = tr(" · {} Werkzeuge").format(
+                    sum(not change.pause for change in self.job.changes) + 1) if any(
+                    not change.pause for change in self.job.changes) else ""
                 tool = tr("\nBeginnt mit {}").format(self.job.tool) if self.job.tool and self.job.changes else ""
                 text, colour = (tr("BEREIT · {}\nDauer ca. {}{}{}").format(
                                    name, clock(self.expected_seconds()), tools, tool)

@@ -25,6 +25,13 @@ class LinkError(RuntimeError):
     """The connection or the machine state is not trustworthy any more."""
 
 
+class Cancelled(Exception):
+    """The operator pressed "Anhalten": the operation ends, the session and the position stay valid."""
+
+    def __init__(self):
+        super().__init__(tr("Angehalten. Verbindung und Position bleiben erhalten, du kannst neu starten."))
+
+
 def argument(value):
     if not math.isfinite(value):
         raise ValueError(tr("Nicht endlicher Befehlsparameter"))
@@ -149,7 +156,8 @@ class Controller:
         self.move_timeout = move_timeout
         self.output_dir = Path(output_dir) if output_dir else None
         self.lock = threading.RLock()
-        self.abort = threading.Event()
+        self.abort = threading.Event()       # session locked
+        self.cancel = threading.Event()      # end the current operation, the session stays usable
         self.checked = self.armed = self.relative = self.reset_seen = False
         self.moving = False
         self.jog_plan = None
@@ -170,6 +178,7 @@ class Controller:
 
     def stop(self):
         self.abort.set()
+        self.cancel.set()        # everything that waits for "Anhalten" ends as well
         self.checked = self.armed = False
         if self.moving:
             try:
@@ -177,6 +186,33 @@ class Controller:
                 LOG.warning("Vorschub-Halt gesendet")
             except Exception:
                 LOG.exception("Vorschub-Halt konnte nicht gesendet werden")
+
+    def halt(self):
+        """End only the current operation. Called from any thread; whatever drives or waits polls ``cancel``."""
+        self.cancel.set()
+        if self.moving:
+            try:
+                self.cancel_jog_now()        # at once, _wait_idle repeats it until the machine stands
+            except Exception:
+                LOG.exception("Anhalten konnte nicht gesendet werden")
+                self.stop()
+
+    def check_cancel(self):
+        """Every routine calls this before it moves and while it waits."""
+        if self.abort.is_set():
+            raise LinkError(tr("STOPP gedrückt. Neu verbinden und neu nullen."))
+        if self.cancel.is_set():
+            raise Cancelled()
+
+    def pause(self, seconds):
+        """Sleep that ends with "Anhalten" or STOPP."""
+        self.cancel.wait(seconds)
+        self.check_cancel()
+
+    def ready_again(self):
+        """Before the next operation. A locked session stays locked."""
+        if not self.abort.is_set():
+            self.cancel.clear()
 
     def close(self):
         self.stop()
@@ -238,13 +274,29 @@ class Controller:
     def _wait_idle(self, timeout=None):
         deadline = time.monotonic() + (timeout or self.move_timeout)
         while time.monotonic() < deadline:
+            cancelled = self.cancel.is_set() and not self.abort.is_set()
+            if cancelled:                    # again each time: the move may not have started before
+                self.cancel_jog_now()
             state, _ = self.status()
             if state == "Idle":
+                if cancelled:
+                    raise Cancelled()
                 return
             if state not in ("Run", "Jog"):
                 self._fail(tr("Fahrt unterbrochen ({})").format(state))
             time.sleep(0.05)
         self._fail(tr("Fahrt nicht rechtzeitig beendet"))
+
+    def _go(self, targets, distance, feed, *, delta=False):
+        """Straight move to machine coordinates (or by ``delta``), ends when the machine stands. "Anhalten" ends
+        it early: every firmware must slow down properly then, so that no steps are lost."""
+        self.check_cancel()
+        self.moving = True
+        try:
+            (self.send_jog if delta else self.send_move)(targets, feed)
+            self._wait_idle(self._motion_timeout(distance, feed))
+        finally:
+            self.moving = False
 
     def move_machine(self, axis, target, limits, feed):
         with self.lock:
@@ -259,12 +311,7 @@ class Controller:
             limits.check_move(current, expected)
             if not 0 < feed <= limits.max_feed:
                 raise ValueError(tr("Vorschub außerhalb der freigegebenen Grenzen"))
-            self.moving = True
-            try:
-                self.send_move({axis: target}, feed)
-                self._wait_idle(self._motion_timeout(target - current[index], feed))
-            finally:
-                self.moving = False
+            self._go({axis: target}, target - current[index], feed)
             return self.expect_position(tuple(expected))
 
     def _jog_target(self, delta, feed, limits, max_step):
@@ -294,12 +341,7 @@ class Controller:
             _, expected = self._jog_target(delta, feed, limits, 100)
             if not self._inside(expected, limits):
                 raise ValueError(tr("Ziel liegt außerhalb des freigegebenen Fahrbereichs"))
-            self.moving = True
-            try:
-                self.send_jog(delta, feed)
-                self._wait_idle(self._motion_timeout(math.sqrt(sum(v * v for v in delta.values())), feed))
-            finally:
-                self.moving = False
+            self._go(delta, math.sqrt(sum(v * v for v in delta.values())), feed, delta=True)
             return self.expect_position(tuple(expected))
 
     JOG_LEAD = 1.0       # s of travel queued ahead while a jog button is held
@@ -386,12 +428,7 @@ class Controller:
                 raise ValueError(tr("Ziel liegt außerhalb des freigegebenen Fahrbereichs"))
             if math.dist(current[:2], expected[:2]) > 1500:
                 raise ValueError(tr("Fahrweg unplausibel lang"))
-            self.moving = True
-            try:
-                self.send_move({"X": expected[0], "Y": expected[1]}, feed)
-                self._wait_idle(self._motion_timeout(math.dist(current[:2], expected[:2]), feed))
-            finally:
-                self.moving = False
+            self._go({"X": expected[0], "Y": expected[1]}, math.dist(current[:2], expected[:2]), feed)
             return self.expect_position(expected)
 
     def set_work_position(self, expected_before, values):
@@ -433,7 +470,11 @@ class Controller:
             return self.stable_position()
 
     def check_zero(self, height, feed, feed_z):
-        """Drive over X0/Y0 for a visual check: Z up to at least ``height`` (work), then XY."""
+        """Drive over X0/Y0 for a visual check."""
+        return self.go_over((0.0, 0.0), height, feed, feed_z)
+
+    def go_over(self, place, height, feed, feed_z):
+        """Z up to at least ``height`` (work), then XY over ``place`` (work)."""
         with self.lock:
             if self.zeroed != set(AXES):
                 raise ValueError(tr("Erst X, Y und Z nullen"))
@@ -442,7 +483,7 @@ class Controller:
             rise = height - (machine[2] - self.wco[2])
             if rise > 0.01:
                 self.jog_step({"Z": rise}, feed_z)
-            return self.move_to_work_xy((0.0, 0.0), feed)
+            return self.move_to_work_xy(place, feed)
 
     def prepare_relative(self):
         with self.lock:
@@ -527,6 +568,7 @@ class Controller:
             def search(from_z, distance, rate):
                 target = from_z - distance - wz  # work Z of the lowest allowed point
                 deadline = time.monotonic() + distance / rate * 60 + 10
+                self.check_cancel()
                 self.moving = True
                 try:
                     hit = self.send_probe(target, rate, deadline)
@@ -569,12 +611,7 @@ class Controller:
             goal = (self.wco[0] + float(target[0]), self.wco[1] + float(target[1]))
             if math.dist(machine[:2], goal) > 1500:
                 raise ValueError(tr("Fahrweg unplausibel lang"))
-            self.moving = True
-            try:
-                self.send_move({"X": goal[0], "Y": goal[1]}, feed)
-                self._wait_idle(self._motion_timeout(math.dist(machine[:2], goal), feed))
-            finally:
-                self.moving = False
+            self._go({"X": goal[0], "Y": goal[1]}, math.dist(machine[:2], goal), feed)
             _, after = self.status()
             if math.dist(after[:2], goal) > 0.03:
                 self._fail(tr("Sollposition {}, gemessen {}. Sitzung gesperrt.").format(goal, after[:2]))

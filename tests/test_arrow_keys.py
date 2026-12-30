@@ -13,8 +13,7 @@ class Panel:
         self.holding = False
         self.pressed = None
 
-    def isEnabled(self):
-        return True
+    keys_on = True
 
     def press(self, direction):
         self.pressed = direction
@@ -97,7 +96,7 @@ def test_quick_tap_with_two_keys_steps_diagonally(keys):
 def test_speed_field_of_the_steering_cross_does_not_eat_the_arrows(keys, monkeypatch):
     _, handler, panel = keys
     from mpcnc_vision.widgets import JogPanel
-    jog = JogPanel(type("W", (), {"link_cfg": {"jog_feed": 600}})())
+    jog = JogPanel(type("W", (), {"link_cfg": {"jog_feed": 600}, "halt": staticmethod(lambda: None)})())
     monkeypatch.setattr(QtWidgets.QApplication, "focusWidget", staticmethod(lambda: jog.feed))
     assert handler.eventFilter(jog.feed, key(QEvent.Type.KeyPress, Qt.Key.Key_Up))
     assert jog.feed.value() == 600 and panel.calls == [("press", {"Y": 1})]
@@ -109,6 +108,7 @@ def test_panel_stops_then_goes_on_in_the_new_direction():
 
     class Window:
         link_cfg = {"jog_feed": 600}
+        halt = staticmethod(lambda: None)
 
         def __init__(self):
             self.calls = []

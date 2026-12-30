@@ -38,6 +38,10 @@ def main():
     app.setApplicationName("MPCNC Vision Control")
     app.setWindowIcon(QIcon(str(Path(__file__).resolve().parent / "assets" / "icon.png")))
     apply_light_theme(app)
+    if not i18n.translate_qt(app):
+        logging.warning("Deutsche Texte für Ja, Nein und Abbrechen fehlen")
+        if args.smoke:
+            return 4
     instance = QLockFile(str(args.data_dir / "instance.lock"))
     instance.setStaleLockTime(0)
     if not instance.tryLock(0):

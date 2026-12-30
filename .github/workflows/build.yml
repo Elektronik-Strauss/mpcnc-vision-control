@@ -53,6 +53,7 @@ jobs:
       - name: Fertiges Programm ohne Hardware durchlaufen lassen
         env:
           QT_QPA_PLATFORM: offscreen
+          MPCNC_LANGUAGE: de        # prüft auch, ob die deutschen Texte von Qt dabei sind
         run: |
           case "$RUNNER_OS" in
             macOS) PROGRAM="dist/MPCNC Vision Control.app/Contents/MacOS/MPCNC Vision Control" ;;

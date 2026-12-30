@@ -38,9 +38,20 @@ A plate is what the workpiece lies on, or the workpiece itself.
 4. If the zero point of your CAM program is not at cross A: move the cutter there, “Zero here”.
 5. Choose the G-code program with “Choose file …”.
 
-“Photograph plate” scans the plate. The photo then lies behind the drawing and behind the preview of the sender.
+“Photograph plate” scans the plate. The cutter must be higher than all clamps and screws first. The photo then lies behind the drawing and behind the preview of the sender.
 
 Teach the plate while the machine is accurate. This measurement is the reference later.
+
+### QR code on the plate (optional)
+
+It tells the app when the wrong plate is on the machine. Switch on “QR codes” under **Settings**, then:
+
+1. **Plates**, “More”, “Print QR codes (PDF)”. Cut out a code and stick it on, best always at the same place.
+2. While teaching after the crosses, or after zeroing for a plate taught earlier: “Add QR code”.
+3. Move the camera above the code, “QR code here”. The app reads the number and remembers the place.
+
+While zeroing, the camera goes there after cross A. If the code of another taught plate is there, the app switches to that
+plate and says so. If the code is missing, it stops and asks. Plates without a code are chosen by hand as before.
 
 ## 4. Mill
 
@@ -57,11 +68,19 @@ For another program on the same plate choose “Another program …”, without 
 |---|---|
 | Hold Enter | start, continue after a pause (page Sender) |
 | Space | pause |
-| Esc | pause, once more: abort |
+| Esc | halt the move. In a program: pause, once more: abort |
 | + and − | feed 10 % faster or slower |
 | Arrow keys, Page Up/Down | move X, Y and Z |
 
 The sender also works without a camera: “Other file …”, zero with “X = 0”, “Y = 0”, “Z = 0”, start.
+
+### Parking position
+
+A program normally ends at X0/Y0. To let the cutter wait somewhere else: zero X and Y on the page **Sender**, move the
+cutter to the place you want and choose “Park here” in the menu “…” under “Zero point”.
+
+It waits there after the program, at tool changes and at M0. Z first rises to the highest height of the program. No clamp
+on the way may be higher. The place counts from X0/Y0, so it moves along with the plate.
 
 ### Tool change
 
@@ -108,7 +127,7 @@ Switched on and off under **Settings**:
 | Start button | start with a button on the machine, handy for series |
 | End switches as reference | finds lost steps, restores X0/Y0 after a restart |
 | Fourth cross D | corrects stretch and skew of the plate |
-| QR labels | recognises plates by their label |
+| QR codes | checks while zeroing whether the right plate is on the machine |
 | Measure height | check the tilt of the surface by hand |
 | Follow surface | probes a grid, the program follows the surface |
 | Expert functions | single steps, settings as text |

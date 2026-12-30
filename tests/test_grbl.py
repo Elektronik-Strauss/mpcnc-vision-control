@@ -78,7 +78,7 @@ def test_ok_alone_does_not_verify_motion(monkeypatch):
     original = simulator._execute
 
     def swallow(line):
-        if line.startswith("G53"):
+        if line.startswith("$J=G53"):
             simulator.out.append("ok")  # acknowledged, but nothing moves
         else:
             original(line)

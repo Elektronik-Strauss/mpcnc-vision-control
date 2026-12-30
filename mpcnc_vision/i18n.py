@@ -55,6 +55,16 @@ def of_system():
     return "de" if names[0].lower().startswith("de") else "en"
 
 
+def translate_qt(app):
+    """Buttons like Yes and No in Qt's own dialogs. English is built in. False = the texts are missing."""
+    from PySide6.QtCore import QLibraryInfo, QTranslator
+    if language == "en":
+        return True
+    translator = QTranslator(app)
+    found = translator.load(f"qtbase_{language}", QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath))
+    return found and app.installTranslator(translator)
+
+
 def setup(folder):
     value = os.environ.get("MPCNC_LANGUAGE")
     use(value if value in LANGUAGES else chosen(folder) or installed() or of_system())

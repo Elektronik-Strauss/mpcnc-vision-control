@@ -1,4 +1,4 @@
-; Inno Setup: iscc /DVersion=0.22.0 packaging\windows.iss
+; Inno Setup: iscc /DVersion=0.22.1 packaging\windows.iss
 #ifndef Version
   #define Version "0.0.0"
 #endif

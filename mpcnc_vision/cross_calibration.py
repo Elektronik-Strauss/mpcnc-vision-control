@@ -73,7 +73,7 @@ def measure(camera, controller, near, *, search=0.35, attempts=3, folder=None, w
     """Cross centre in pixels after the machine has come to rest; repeats a disturbed burst."""
     cfg = camera.config
     settle = float(cfg.get("settle_time", 0.6))
-    abort = getattr(controller, "abort", None)
+    abort = getattr(controller, "cancel", None)      # "Anhalten" or STOPP
     problem = None
     for _ in range(attempts):
         if settle > 0:

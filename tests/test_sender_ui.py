@@ -99,7 +99,7 @@ def test_space_and_escape_work_on_other_pages_and_block_everything_else(window):
     with pytest.raises(ValueError, match="Programm läuft"):
         window.disconnect_link()
     window.refresh()
-    assert not window.side_jog.isEnabled() and not window.connect_button.isEnabled()
+    assert not window.side_jog.keys_on and window.side_jog.halt.isEnabled() and not window.connect_button.isEnabled()
     assert key(window, Qt.Key.Key_Space)
     spin(lambda: page.sender.paused)
     assert key(window, Qt.Key.Key_Escape)

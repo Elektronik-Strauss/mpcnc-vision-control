@@ -90,7 +90,7 @@ def test_null_far_from_taught_position_after_restart():
     assert result.alignment.angle == pytest.approx(3.0, abs=.02)
     assert result.alignment.origin == pytest.approx(tuple(rot @ np.array([25.0, 35.0]) + shift), abs=.03)
     assert abs(run.scale_error) < .005
-    feeds = [c for c in simulator.commands if c.startswith("G53 G1")]
+    feeds = [c for c in simulator.commands if c.startswith("$J=G53")]
     assert feeds and all(float(c.rsplit("F", 1)[1]) <= 1500 for c in feeds)
 
 
@@ -190,7 +190,7 @@ def test_centre_calibration_with_small_moves():
     calibration.begin()
     plane = calibration.run()
     assert plane["control_mm"] < .05 and plane["repeat_mm"] < .02
-    moves = [c for c in simulator.commands if c.startswith("G53 G1")]
+    moves = [c for c in simulator.commands if c.startswith("$J=G53")]
     xs = [float(c.split("X")[1].split()[0]) for c in moves]
     assert max(xs) - min(xs) < 2 * 6 + 2                   # stays within ±6 mm (+1 mm backlash approach)
     assert project(plane["matrix"], [CENTRE])[0] == pytest.approx((MATRIX @ np.append(CENTRE, 1))[:2], abs=.03)

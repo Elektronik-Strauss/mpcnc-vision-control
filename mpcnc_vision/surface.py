@@ -6,7 +6,6 @@ import time
 
 import numpy as np
 
-from .controllers.base import LinkError
 from .i18n import tr
 
 MOST = 15            # points per axis
@@ -93,8 +92,7 @@ def probe(client, xs, ys, *, thickness, height, reach, travel_feed, feed, slow_f
         columns = range(len(xs)) if row % 2 == 0 else range(len(xs) - 1, -1, -1)
         for column in columns:
             number += 1
-            if client.abort.is_set():
-                raise LinkError(tr("STOPP gedrückt. Abtasten beendet."))
+            client.check_cancel()
             say(tr("Punkt {} von {}").format(number, total))
             client.move_to_work_xy((xs[column], y), travel_feed)
             if wait is not None:
@@ -115,10 +113,5 @@ def wait_for(event, client, pause=1.0):
     """Block the worker until the operator goes on. The pause gives time to take the hand away."""
     event.clear()
     while not event.wait(0.1):
-        if client.abort.is_set():
-            raise LinkError(tr("STOPP gedrückt. Abtasten beendet."))
-    deadline = time.monotonic() + pause
-    while time.monotonic() < deadline:
-        if client.abort.is_set():
-            raise LinkError(tr("STOPP gedrückt. Abtasten beendet."))
-        time.sleep(0.05)
+        client.check_cancel()
+    client.pause(pause)

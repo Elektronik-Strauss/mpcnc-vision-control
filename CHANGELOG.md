@@ -1,5 +1,19 @@
 # Änderungen
 
+## 0.22.1
+
+- **Anhalten:** Der rote Knopf in der Mitte des Steuerkreuzes (oder Esc) beendet sofort, was gerade fährt: Platte nullen,
+  Fotografieren, Kalibrieren, Antasten, Endschalter, Parken und jede andere Fahrt. Verbindung, Position und Nullpunkt
+  bleiben, du kannst gleich neu starten. Ein Programm macht Pause.
+- Vor dem Fotografieren der Platte zeigt die App, wie hoch der Fräser steht, und kann Z vorher hochfahren.
+- Geht das Kamerabild beim Nullen verloren, lässt sich der Vorgang neu starten, sobald es wieder da ist.
+- Abfragen haben deutsche Knöpfe: Ja, Nein, Abbrechen.
+- **QR-Code je Platte, wenn du willst:** Code aufkleben, beim Einlernen oder nach dem Nullen einmal anfahren. Beim nächsten
+  Nullen prüft die App an dieser Stelle, ob die richtige Platte aufliegt. Platten ohne Code gehen wie bisher.
+- **Parkposition:** Der Fräser wartet nach dem Programm, beim Werkzeugwechsel und bei M0 dort, wo du willst. Der
+  Nullpunkt des Programms bleibt.
+- Bogen mit einzelnen QR-Codes zum Ausschneiden, so groß wie die Kreuze.
+
 ## 0.22.0
 
 - Kurze Bestätigung beim Speichern, verschwindet von selbst.

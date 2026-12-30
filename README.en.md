@@ -21,7 +21,7 @@ the zero and mills it if you like. Built for the MPCNC, suitable for many other 
 - **Mill:** built-in sender with pause, override, zero check and tool change.
 - **Probe Z** with a touch plate.
 - **Optional:** probe the surface and follow it, start button, end switches against lost steps, correction of stretch
-  and skew, QR labels. Switch off what you do not need.
+  and skew, QR codes. Switch off what you do not need.
 - **Several screens:** pull out parts such as the machine or the live image into their own window with ⧉.
 - **German and English.**
 
@@ -90,7 +90,7 @@ Print at 100 %, not “fit to page”, and measure the scale bar.
 - [Crosses A, B, C and D](docs/vorlagen/en/Plate-crosses-A-B-C-D.pdf) for the plate and for calibrating
 - [Chessboard](docs/vorlagen/en/Chessboard-A4.pdf) for the lens, only if the image is visibly distorted
 
-The app prints QR labels itself, because every plate gets its own number.
+The app prints the QR codes itself, because every plate gets its own number.
 
 Other crosses, circles or targets work too: teach them once under **Calibrate**, “Mark”.
 

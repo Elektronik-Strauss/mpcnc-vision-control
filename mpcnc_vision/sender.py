@@ -32,15 +32,19 @@ LETTERS = set("FGIJKLMNPRSTXYZ")
 class ToolChange:
     """Stop in the program (M6). ``index`` is the first line after it, ``place`` where the program stands."""
 
-    def __init__(self, index, tool, place, restore):
+    def __init__(self, index, tool, place, restore, stop=None, pause=False):
         self.index, self.tool, self.place, self.restore = index, tool, place, restore
+        self.stop = stop or place       # where the machine waits
+        self.pause = pause              # M0 of the program: the tool stays
 
 
 class SenderJob:
     """A checked program, ready to stream: cleaned lines, time estimate per line and preview path."""
 
-    def __init__(self, path, rapid=2400.0, surface=None):
-        """``surface(x, y)``: measured height that is added to every Z."""
+    def __init__(self, path, rapid=2400.0, surface=None, park=None):
+        """``surface(x, y)``: measured height that is added to every Z. ``park``: X/Y (work) where the machine
+        waits after the program and at its stops, instead of where the program would leave it."""
+        self.park = park
         self.path = Path(path)
         stat = self.path.stat()
         self.stamp = (stat.st_mtime_ns, stat.st_size)
@@ -52,6 +56,7 @@ class SenderJob:
             raise ValueError(tr("CNC-Programm nicht verwendbar: {}").format(error)) from error
         self.program = program
         self.summary = program.summary()
+        self.rapid = rapid
         self.end = program.points[-1]
         self.lines = []         # what is sent
         self.blocks = []        # parsed form of each sent line: (words, motion block or None)
@@ -65,6 +70,10 @@ class SenderJob:
         if not self.lines:
             raise ValueError(tr("Programm enthält keine Befehle"))
         self.total_seconds = sum(self.seconds)
+        if self.parks:
+            for axis, value in zip("XY", park):
+                self.summary[f"MIN {axis}"] = min(self.summary[f"MIN {axis}"], value)
+                self.summary[f"MAX {axis}"] = max(self.summary[f"MAX {axis}"], value)
 
     def changed(self):
         """True when the file was written again (or is gone) since it was read."""
@@ -81,6 +90,75 @@ class SenderJob:
         x, y, z = change.place
         return lines + change.restore + [f"G0X{x:.4f}Y{y:.4f}", f"G0Z{z:.4f}"]
 
+    def _go_park(self, state):
+        """Way to the parking place: up to the travel height of the program, then across. The rapid moves with
+        which the program would leave the part (usually to X0/Y0) are dropped. Returns the place or None."""
+        top = self.summary["MAX Z"]
+        if self.park is None or not state["cut"] or not state["absolute"] or top <= 0:
+            return None
+        first = self.changes[-1].index if self.changes else 0
+        last = next((i for i in range(len(self.lines) - 1, first - 1, -1)
+                     if self.blocks[i][1] is not None and self.blocks[i][1]["motion"] != "G0"), first - 1)
+        rest = list(zip(self.blocks[last + 1:], self.numbers[last + 1:]))
+        place = state["place"]
+        if all(block is None or block["absolute"] for (_, block), _ in rest):
+            for items in (self.lines, self.blocks, self.numbers, self.seconds):
+                del items[last + 1:]
+            self.path_points = [point for point in self.path_points if point[0] <= last]
+            before = next((block for _, block in reversed(self.blocks) if block is not None), None)
+            place = before["end"] if before else place
+        else:
+            rest = []
+        way = [("Z", (place[0], place[1], top)), ("XY", (*self.park, top))]
+
+        def drive():
+            here = place
+            for axes, end in way:
+                values = {axis: end[AXES.index(axis)] for axis in axes}
+                words = [("G", "0"), *((axis, f"{value:.4f}") for axis, value in values.items())]
+                block = dict(words=words, absolute=True, start=list(here), end=list(end), axis_words=values, arc={},
+                             motion="G0", known=[True] * 3)
+                self.path_points.append((len(self.lines), True, *end))
+                self._append(words, block, self.numbers[-1] if self.numbers else 1,
+                             math.dist(here, end) / self.rapid * 60.0)
+                here = end
+            way.clear()
+
+        for (words, block), number in rest:
+            if block is not None:
+                drive()
+                words = [(l, v) for l, v in words if l not in "XYZ" and not (l == "G" and float(v) == 0)]
+            if words:
+                self._append(words, None, number, 0.0)
+        drive()
+        self.parks = True
+        return (*self.park, top)
+
+    def _append(self, words, block, number, seconds):
+        self.lines.append("".join(f"{letter}{value}" for letter, value in words))
+        self.blocks.append((words, block))
+        self.numbers.append(number)
+        self.seconds.append(seconds)
+
+    def _pause(self, state):
+        """M0 with a parking place: stop there, then go on from here. False = the usual M0 on the spot."""
+        if self.park is None or not state["cut"] or not state["absolute"] or state["place"][2] <= 0:
+            return False
+        place = tuple(state["place"])
+        stop = self._go_park(state)
+        self.changes.append(ToolChange(len(self.lines), "", place, self._restore(state), stop, pause=True))
+        state["fresh"] = True
+        return True
+
+    @staticmethod
+    def _restore(state):
+        restore = [f"F{state['feed']:g}"] if state["feed"] else []
+        if state["spindle"]:
+            restore.append(state["spindle"] + (f"S{state['speed']:g}" if state["speed"] else ""))
+        elif state["speed"]:
+            restore.append(f"S{state['speed']:g}")
+        return restore
+
     def _tool_change(self, raw, words, state, refuse):
         """M6, or M0 right after a new tool number. Returns the words left on the line."""
         name = " ".join(re.findall(r"[(;]\s*([^();]+)", raw)).strip()
@@ -94,15 +172,13 @@ class SenderJob:
             refuse(tr("Werkzeugwechsel (M6) nur mit G90"))
         if state["place"][2] <= 0:
             refuse(tr("Werkzeugwechsel (M6), während der Fräser im Material steht"))
-        restore = [f"F{state['feed']:g}"] if state["feed"] else []
-        if state["spindle"]:
-            restore.append(state["spindle"] + (f"S{state['speed']:g}" if state["speed"] else ""))
-        elif state["speed"]:
-            restore.append(f"S{state['speed']:g}")
-        self.changes.append(ToolChange(len(self.lines), tool, tuple(state["place"]), restore))
+        place = tuple(state["place"])
+        stop = self._go_park(state)
+        self.changes.append(ToolChange(len(self.lines), tool, place, self._restore(state), stop))
         state["fresh"] = True
 
     def _prepare(self, rapid):
+        self.parks = False      # the program really goes to the parking place
         state = {"number": 0, "feed": None, "ended": False, "first": None, "tool": 0, "changed": 0, "cut": False,
                  "absolute": True, "place": None, "spindle": "", "speed": 0.0, "fresh": False}
 
@@ -123,6 +199,8 @@ class SenderJob:
                     refuse(tr("Werkzeugwechsel (M6) und Fahrt in einer Zeile"))
                 self._tool_change(raw, words, state, refuse)
                 words = [(l, v) for l, v in words if f"{l}{float(v):g}" not in ("M6", "M0")]
+            elif "M0" in codes and block is None and self._pause(state):
+                words = [(l, v) for l, v in words if f"{l}{float(v):g}" != "M0"]
             words = [(l, v) for l, v in words if l != "T"]
             if not words:
                 return
@@ -152,6 +230,8 @@ class SenderJob:
             if len(text) > MAX_LINE:
                 refuse(tr("Zeile zu lang"))
             seconds = 0.0
+            if state["ended"] and block is None:
+                self.end = self._go_park(state) or self.end
             if block is None:
                 if any(l == "G" and float(v) == 4 for l, v in words):
                     seconds = sum(float(v) for l, v in words if l == "P")
@@ -166,6 +246,8 @@ class SenderJob:
             self.program._walk(emit)
         except ProgramError as error:
             raise ValueError(tr("CNC-Programm nicht verwendbar: {}").format(error)) from error
+        if not state["ended"]:
+            self.end = self._go_park(state) or self.end
 
     def _move(self, block, index, state, rapid, refuse):
         motion, start, end = block["motion"], block["start"], block["end"]
@@ -282,7 +364,7 @@ class Sender:
     @property
     def goal(self):
         """Work position at the end of the lines that run now."""
-        return self.change.place if self.change else self.job.end
+        return self.change.stop if self.change else self.job.end
 
     def waiting(self):
         """The tool change the program waits for. Ends when the X/Y zero is no longer the same."""
@@ -405,8 +487,10 @@ class Sender:
             client.stop()
         if kind == "done" and self.change:
             kind = "change"
-            text = tr("Werkzeugwechsel") + (f": {self.change.tool}" if self.change.tool else "")
-            client.zeroed.discard("Z")          # the next tool has another length
+            text = tr("Pause im Programm") if self.change.pause else (
+                tr("Werkzeugwechsel") + (f": {self.change.tool}" if self.change.tool else ""))
+            if not self.change.pause:
+                client.zeroed.discard("Z")      # the next tool has another length
             self.change_at = (client, tuple(client.wco[:2]))
         else:
             self.change = None

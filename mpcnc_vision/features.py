@@ -12,7 +12,8 @@ FEATURES = {
                                                  "Schrittverluste und holt X0/Y0 nach einem Neustart zurück."), False),
     "cross_d": (tr("Viertes Kreuz D"), tr("Misst auch Streckung und Schiefe der Platte und rechnet sie ins Programm "
                                       "ein."), False),
-    "labels": (tr("QR-Etiketten"), tr("Platten am gedruckten Etikett erkennen und einmessen."), False),
+    "labels": (tr("QR-Codes"), tr("Ein QR-Code auf der Platte zeigt beim Nullen, ob die richtige aufliegt. Ohne geht es "
+                                "genauso."), False),
     "height_map": (tr("Höhe messen"), tr("Oberfläche an mehreren Punkten von Hand antasten und Neigung prüfen."), False),
     "surface": (tr("Höhe ausgleichen"), tr("Tastet ein Raster ab, das Programm folgt dann der Oberfläche. Für "
                                        "Gravuren, Platinen und krumme Platten."), False),

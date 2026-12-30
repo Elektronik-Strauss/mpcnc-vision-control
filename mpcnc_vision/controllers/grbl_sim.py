@@ -1,6 +1,6 @@
 """Line-level GRBL 1.1h simulator for tests and the --demo mode.
 
-Fixed app commands ($J, G53 G1, G38.2, G10) work as before, advancing with every status poll. Program lines
+Fixed app commands ($J, G38.2, G10) work as before, advancing with every status poll. Program lines
 run in real time (divided by ``speedup``) through a 15 block planner: "ok" comes late when it is full, as
 on the real controller, and the receive buffer is counted so that tests notice an overrun."""
 import math
@@ -24,6 +24,8 @@ class GrblSimulator:
         self.closed = False
         self.sensor_z = None      # machine Z where the tool touches the sensor (None: nothing below)
         self.sensor_pressed = False
+        self.probe_rate = None    # mm per second while probing, None = done at once
+        self.probe_goal = None    # machine Z while a slow G38.2 runs
         self.speedup = 1.0
         self.blocks = deque()     # planned moves: [target, seconds left, seconds total, start]
         self.waiting = deque()    # received lines not yet executed (receive buffer)
@@ -69,6 +71,12 @@ class GrblSimulator:
             return
         if text == "!":
             self.commands.append("!")
+            if self.state == "Jog":                            # any hold ends a jog
+                self.pending, self.state = None, "Idle"
+                return
+            if self.probe_goal is not None:
+                self.state = "Hold:0"
+                return
             if self.state in ("Run", "Idle") or self.blocks:   # GRBL also holds when idle
                 self.state, self.held = "Hold:0", True
             return
@@ -96,7 +104,7 @@ class GrblSimulator:
         return self.out.popleft() if self.out else None
 
     # -- program lines ---------------------------------------------------------------------------
-    APP = re.compile(r"\$|G53 |G10 |G38")
+    APP = re.compile(r"\$|G10 |G38")
 
     def _is_program(self, line):
         return not self.failure and self.APP.match(line.upper()) is None
@@ -115,7 +123,8 @@ class GrblSimulator:
             moving = bool(self.blocks) and not self.held
             self.blocks.clear()
             self.waiting.clear()
-            self.held, self.pending = False, None
+            moving = moving or self.probe_goal is not None and self.state == "Run"
+            self.held, self.pending, self.probe_goal = False, None, None
             if moving:
                 self.out.append("ALARM:3")
             self.state = "Alarm" if moving else "Idle"
@@ -139,6 +148,11 @@ class GrblSimulator:
         now = time.monotonic()
         spare = (now - self.last) * self.speedup
         self.last = now
+        if self.probe_goal is not None and self.state == "Run":
+            self.machine["Z"] -= spare * self.probe_rate
+            if self.sensor_z is not None and self.machine["Z"] <= self.sensor_z or self.machine["Z"] <= self.probe_goal:
+                goal, self.probe_goal, self.state = self.probe_goal, None, "Idle"
+                self._probe_end(goal)
         while self.blocks and not self.held and spare > 0:
             block = self.blocks[0]
             speed = self.override["rapid" if block[4] else "feed"] / 100
@@ -249,6 +263,15 @@ class GrblSimulator:
         feed = self.modal["feed"] if self.blocks and not self.held else 0
         self.out.append(f"<{self.state}|MPos:{mpos}|FS:{feed:g},0|WCO:{wco}{pins}{overrides}>")
 
+    def _probe_end(self, target):
+        if self.sensor_z is None or self.sensor_z < target:
+            self.machine["Z"] = target
+            self.out.extend(["ALARM:5"])
+        else:
+            self.machine["Z"] = self.sensor_z
+            place = ",".join(f"{self.machine[a]:.3f}" for a in "XYZ")
+            self.out.extend([f"[PRB:{place}:1]", "ok"])
+
     def _execute(self, line):
         upper = line.upper()
         if upper == "$I":
@@ -261,9 +284,9 @@ class GrblSimulator:
             fmt = lambda values: ",".join(f"{values[a]:.3f}" for a in "XYZ")
             self.out.extend([f"[G54:{fmt(self.g54)}]", "[G55:0.000,0.000,0.000]", f"[G92:{fmt(self.g92)}]",
                              "[TLO:0.000]", "[PRB:0.000,0.000,0.000:0]", "ok"])
-        elif match := re.fullmatch(r"G53 G1 ((?:[XYZ][+-]?[\d.]+ ?)+) F[\d.]+", upper):
+        elif match := re.fullmatch(r"\$J=G53 G90 G21 ((?:[XYZ][+-]?[\d.]+ ?)+) F[\d.]+", upper):
             self.pending = {axis: float(value) for axis, value in re.findall(r"([XYZ])([+-]?[\d.]+)", match.group(1))}
-            self.state, self.polls = "Run", 0
+            self.state, self.polls, self.jog_rate = "Jog", 0, 1e9
             self.out.append("ok")
         elif match := re.fullmatch(r"\$J=G91 G21 ((?:[XYZ][+-]?[\d.]+)+) F([\d.]+)", upper):
             self.pending = {axis: self.machine[axis] + float(value)
@@ -274,15 +297,12 @@ class GrblSimulator:
             self.out.append("ok")
         elif match := re.fullmatch(r"G38\.2 Z([+-]?[\d.]+) F[\d.]+", upper):
             target = float(match.group(1)) + self._wco()["Z"]
-            xyz = lambda: ",".join(f"{self.machine[a]:.3f}" for a in "XYZ")
             if self.sensor_z is not None and self.machine["Z"] <= self.sensor_z:
                 self.out.append("ALARM:4")
-            elif self.sensor_z is None or self.sensor_z < target:
-                self.machine["Z"] = target
-                self.out.extend(["ALARM:5"])
+            elif self.probe_rate:
+                self.probe_goal, self.state = target, "Run"
             else:
-                self.machine["Z"] = self.sensor_z
-                self.out.extend([f"[PRB:{xyz()}:1]", "ok"])
+                self._probe_end(target)
         elif match := re.fullmatch(r"G10 L20 P1 ((?:[XYZ][+-]?[\d.]+)+)", upper):
             for axis, value in re.findall(r"([XYZ])([+-]?[\d.]+)", match.group(1)):
                 self.g54[axis] = self.machine[axis] - self.g92[axis] - float(value)

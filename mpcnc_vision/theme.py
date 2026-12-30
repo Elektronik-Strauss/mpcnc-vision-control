@@ -22,6 +22,8 @@ QPushButton:hover, QToolButton:hover { background: #dceeea; }
 QToolButton::menu-indicator { image: none; }
 QPushButton#primary { background: #146865; color: white; font-weight: bold; border-color: #146865; }
 QPushButton#primary:hover { background: #1b7f7b; }
+QPushButton#halt { background: #b3262e; color: white; font-weight: bold; font-size: 13px; padding: 2px; }
+QPushButton#halt:pressed { background: #7d151b; }
 QPushButton#abort { background: #b3262e; color: white; font-weight: bold; font-size: 15px; padding: 8px 22px; }
 QPushButton:disabled, QPushButton#primary:disabled { background: #e0e7eb; color: #8a989f; border-color: #c6d4dc; }
 QLabel#title { font-size: 22px; font-weight: bold; color: #134445; }

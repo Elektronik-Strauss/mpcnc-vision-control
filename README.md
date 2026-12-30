@@ -21,7 +21,7 @@ setzt den Nullpunkt und fräst auf Wunsch gleich los. Gebaut für die MPCNC, gee
 - **Fräsen:** eigener Sender mit Pause, Übersteuern, Nullpunkt-Prüfung und Werkzeugwechsel.
 - **Z antasten** mit einer Tastplatte.
 - **Auf Wunsch:** Oberfläche abtasten und die Höhe ausgleichen, Starttaster, Endschalter gegen Schrittverlust,
-  Ausgleich von Streckung und Schiefe, QR-Etiketten. Was du nicht brauchst, schaltest du aus.
+  Ausgleich von Streckung und Schiefe, QR-Codes. Was du nicht brauchst, schaltest du aus.
 - **Mehrere Bildschirme:** Bereiche wie Maschine oder Livebild mit ⧉ als eigenes Fenster herausziehen.
 - **Deutsch und Englisch.**
 
@@ -100,7 +100,7 @@ Mit 100 % drucken, nicht „An Seite anpassen“, und das Kontrollmaß nachmesse
 - [Kreuze A, B, C und D](docs/vorlagen/de/Plattenkreuze-A-B-C-D.pdf) für die Platte und zum Kalibrieren
 - [Schachbrett](docs/vorlagen/de/Schachbrett-A4.pdf) für die Linse, nur bei sichtbar verzerrtem Bild
 
-QR-Etiketten druckt die App selbst, weil jede Platte ihre eigene Nummer bekommt.
+QR-Codes für die Platten druckt die App selbst, weil jede Platte ihre eigene Nummer bekommt.
 
 Andere Kreuze, Kreise oder Zielscheiben gehen auch: unter **Kalibrieren**, „Markierung“, einmal anlernen.
 

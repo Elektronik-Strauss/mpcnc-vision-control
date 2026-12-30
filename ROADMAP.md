@@ -5,7 +5,7 @@ Was als Nächstes kommen soll und was gewünscht ist. Neue Wünsche bitte unter
 
 ## Als Nächstes
 
-1. **Neues aus 0.21 und weitere Steuerungen an echten Maschinen prüfen:** Werkzeugwechsel, Höhe ausgleichen, grblHAL,
+1. **Neues aus 0.21 und 0.22 und weitere Steuerungen an echten Maschinen prüfen:** Werkzeugwechsel, Höhe ausgleichen, grblHAL,
    FluidNC und Marlin. [Rückmeldungen helfen.](../../issues/new/choose)
 2. **Raspberry Pi an einem echten Gerät prüfen** und die geschätzte Empfehlung durch Messwerte ersetzen.
 3. **Höhenbild des Werkstücks:** Die Maschine fährt die Kamera ein Stück weiter, aus zwei Bildern entsteht eine Höhenkarte.

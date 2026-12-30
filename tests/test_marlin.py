@@ -63,7 +63,8 @@ def test_garbled_line_is_repeated_and_executed_once():
     simulator.garble = {client.number + 3}
     client.jog("X", 10, 3000)
     assert simulator.machine["X"] == pytest.approx(110)
-    assert sum(line.startswith("G1") for line in simulator.commands) == 1
+    moves = [line for line in simulator.commands if line.startswith("G1")]
+    assert len(moves) == len(set(moves)) == 2 and not simulator.garble
 
 
 def test_moves_zero_and_work_position():

@@ -1,6 +1,7 @@
 """Reusable Qt widgets and a serial background-job runner."""
 import html
 import logging
+import math
 import traceback
 import weakref
 
@@ -8,7 +9,8 @@ import cv2 as cv
 import numpy as np
 from PySide6.QtCore import QEvent, QLineF, QObject, QPoint, QPointF, QRectF, QRunnable, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFontMetrics, QImage, QPainter, QPen
-from PySide6.QtWidgets import QComboBox, QGridLayout, QLabel, QPushButton, QSpinBox, QToolButton, QToolTip, QWidget
+from PySide6.QtWidgets import (QComboBox, QDialog, QDoubleSpinBox, QFormLayout, QGridLayout, QHBoxLayout, QLabel,
+                               QPushButton, QSpinBox, QToolButton, QToolTip, QVBoxLayout, QWidget)
 
 from .i18n import tr
 
@@ -321,6 +323,48 @@ class HeightMap(QWidget):
 
 
 
+class PhotoDialog(QDialog):
+    """Before the plate is photographed: the head crosses the whole plate, so it has to be high enough."""
+    SAFE = 10.0        # mm above Z0 that clear usual clamps and screws
+
+    def __init__(self, parent, area, tip):
+        """``area``: size in mm. ``tip``: height of the cutter above Z0, None if Z is not zeroed."""
+        super().__init__(parent)
+        self.setWindowTitle(tr("Platte fotografieren"))
+        layout = QVBoxLayout(self)
+        layout.addWidget(note(tr("Die Maschine fährt gleich selbst über {:.0f} × {:.0f} mm und auch ein Stück neben die "
+                                 "Platte. Kamerahalter und Fräser müssen überall über Klemmen, Schrauben und Werkstück "
+                                 "hinwegkommen.").format(*area)))
+        height = QLabel(tr("Die App weiß nicht, wie hoch der Fräser steht, weil Z nicht genullt ist. Bitte nachsehen.")
+                        if tip is None else tr("Der Fräser steht jetzt {:.1f} mm über Z0.").format(tip))
+        height.setWordWrap(True)
+        low = tip is None or tip < self.SAFE
+        height.setStyleSheet("padding: 8px; border-radius: 5px; background: " + ("#f6dcdc;" if low else "#dcefdc;"))
+        self.height_note = height
+        layout.addWidget(height)
+        form = QFormLayout()
+        layout.addLayout(form)
+        self.rise = QDoubleSpinBox()
+        self.rise.setRange(0.0, 60.0)
+        self.rise.setDecimals(1)
+        self.rise.setSuffix(" mm")
+        self.rise.setValue(0.0 if tip is None or not low else math.ceil(min(self.SAFE - tip, 60.0)))
+        self.rise.setToolTip(tr("Nur so weit, wie Z oben noch Platz hat und das Bild scharf bleibt."))
+        form.addRow(tr("Z vorher hochfahren um"), self.rise)
+        layout.addWidget(note(tr("Spindel aus, Weg frei? Sofort anhalten: roter Knopf im Steuerkreuz oder Esc.")))
+        line = QHBoxLayout()
+        layout.addLayout(line)
+        line.addStretch()
+        start, cancel = QPushButton(tr("Fotografieren")), QPushButton(tr("Abbrechen"))
+        start.clicked.connect(self.accept)
+        cancel.clicked.connect(self.reject)
+        start.setAutoDefault(False)
+        cancel.setDefault(True)
+        line.addWidget(start)
+        line.addWidget(cancel)
+        self.setMinimumWidth(460)
+
+
 class JogPanel(QWidget):
     """Steering cross. Click = one step, hold = continuous travel until released."""
     DIRECTIONS = (("↖", {"X": -1, "Y": 1}), ("↑", {"Y": 1}), ("↗", {"X": 1, "Y": 1}),
@@ -333,6 +377,7 @@ class JogPanel(QWidget):
         self.window = window
         self.pressed = None
         self.holding = False
+        self.keys, self.keys_on = [], True
         self.timer = QTimer(self)
         self.timer.setSingleShot(True)
         self.timer.timeout.connect(self.start_hold)
@@ -342,6 +387,14 @@ class JogPanel(QWidget):
         self.setToolTip(tr("Klicken = ein Schritt, halten = fahren. Auch mit den Pfeiltasten, Z mit Bild auf/ab."))
         for index, (label, direction) in enumerate(self.DIRECTIONS):
             if direction is None:
+                self.halt = QPushButton(tr("Anhalten"))
+                self.halt.setObjectName("halt")
+                self.halt.setMinimumSize(68, 58)
+                self.halt.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+                self.halt.setToolTip(tr("Beendet nur den laufenden Vorgang (auch mit Esc). Verbindung und Nullpunkt "
+                                        "bleiben. Ein Programm macht Pause."))
+                self.halt.pressed.connect(window.halt)       # already when pressed, not when released
+                grid.addWidget(self.halt, 1 + index // 3, index % 3)
                 continue
             grid.addWidget(self.key(label, direction), 1 + index // 3, index % 3)
         grid.addWidget(self.key("Z↑", {"Z": 1}), 1, 4)
@@ -364,7 +417,14 @@ class JogPanel(QWidget):
         widget.setStyleSheet("font-size: 17px; font-weight: bold;")
         widget.pressed.connect(lambda d=direction: self.press(d))
         widget.released.connect(self.release)
+        self.keys.append(widget)
         return widget
+
+    def set_keys(self, on):
+        """Allow or lock the directions. "Anhalten" always works."""
+        self.keys_on = bool(on)
+        for widget in (*self.keys, self.step, self.feed):
+            widget.setEnabled(self.keys_on)
 
     def press(self, direction):
         self.pressed, self.holding = direction, False

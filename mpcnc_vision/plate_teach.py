@@ -100,7 +100,7 @@ class PlateRun:
     """
 
     def __init__(self, camera, controller, plane, intrinsics, feed, geometry=None, *, folder=None,
-                 progress=None, planes=None):
+                 progress=None, planes=None, reach=()):
         self.camera, self.controller, self.plane, self.intrinsics = camera, controller, plane, intrinsics
         self.planes = [p for p in (planes or [plane])]
         self.notes = []
@@ -109,6 +109,7 @@ class PlateRun:
         self.geometry = None if geometry is None else np.asarray(geometry, float)
         # Crosses this run must find: A, B, C, plus D if the plate has it. Teaching may add D (want_d).
         self.labels = LABELS_D if self.geometry is not None and len(self.geometry) == 4 else LABELS
+        self.reach = [np.asarray(p, float) for p in reach]     # further places to visit, same frame as geometry
         self.folder, self.say = folder, progress or (lambda text: None)
         self.readings = {}
         self.scale_error = None
@@ -140,7 +141,8 @@ class PlateRun:
         if self.geometry is None:
             self.bound = (spindle, 600.0)
             return
-        span = float(np.max(np.linalg.norm(self.geometry - self.geometry[0], axis=1)))
+        places = np.vstack([self.geometry, *self.reach])
+        span = float(np.max(np.linalg.norm(places - self.geometry[0], axis=1)))
         tip = float(np.linalg.norm(np.asarray(point) - spindle)) + 10.0   # the tip may drive over cross A later
         self.bound = (spindle, max(span + 40.0, tip))
 
@@ -153,7 +155,7 @@ class PlateRun:
     def centre_on(self, label, *, near=None, search=1.0):
         """Find the cross near ``near`` (undistorted pixel, default image centre) and centre the camera."""
         start = self.controller.stable_position()
-        if self.z is None:
+        if not self.readings:
             self.z = start[2]
         elif abs(start[2] - self.z) > 0.05:
             raise ValueError(tr("Z hat sich seit Kreuz A verändert ({:.2f} → {:.2f} mm). Alle Kreuze auf derselben "
@@ -258,7 +260,7 @@ class PlateRun:
     def take_centre(self, label):
         """Operator mode: the cross stands exactly on the crosshair. No recognition needed."""
         here = self.controller.stable_position()
-        if self.z is None:
+        if not self.readings:
             self.z = here[2]
         elif abs(here[2] - self.z) > 0.05:
             raise ValueError(tr("Z hat sich seit Kreuz A verändert ({:.2f} → {:.2f} mm). Alle Kreuze auf derselben "
@@ -289,6 +291,27 @@ class PlateRun:
         angle = np.arctan2(seen[1], seen[0]) - np.arctan2(ref[1], ref[0])
         rot = np.array([[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]])
         return p + rot @ (self.geometry[index] - self.geometry[i])
+
+    def use_plate(self, geometry, reach=()):
+        """Cross A is known, but it is another plate than expected."""
+        first = self.readings["A"]
+        self.geometry, self.reach = np.asarray(geometry, float), [np.asarray(p, float) for p in reach]
+        self.labels = LABELS_D if len(self.geometry) == 4 else LABELS
+        self.bound = None
+        self._set_bound(first.point, first.spindle)
+
+    def drive_over(self, place):
+        """Camera over a place in stored plate coordinates, turned as far as the crosses found so far tell."""
+        place = np.asarray(place, float)
+        known = [(LABELS_D.index(k), np.asarray(r.point)) for k, r in self.readings.items()]
+        i, p = known[0]
+        turn = np.eye(2)
+        if len(known) > 1:
+            j, q = known[1]
+            ref, seen = self.geometry[j] - self.geometry[i], q - p
+            angle = np.arctan2(seen[1], seen[0]) - np.arctan2(ref[1], ref[0])
+            turn = np.array([[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]])
+        self._travel(p + turn @ (place - self.geometry[i]) - self._off(image_centre(self.camera)))
 
     def drive_to(self, label):
         """Drive the camera over the predicted cross, then centre. Raises NotFound if it is not there."""

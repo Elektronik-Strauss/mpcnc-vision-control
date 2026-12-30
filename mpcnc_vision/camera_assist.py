@@ -13,12 +13,13 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QComboBox, QDialog, QHBoxLayout, QLabel, QPushButton, QSlider, QVBoxLayout
 
 from . import marks
+from .controllers.base import Cancelled
 from .i18n import tr
 from .plate_teach import (LABELS, LABELS_D, CentreCalibration, NeedClick, NotFound, PlateRun, carry_origin,
-                          plate_pose, relative_measurement, taught_geometry)
+                          image_centre, plate_pose, relative_measurement, taught_geometry)
 from .store import Carrier
 from .widgets import JogPanel, LiveImage, note
-from .workflow import Measurement, inspect_burst
+from .workflow import Measurement, inspect_burst, visible_codes
 
 LOG = logging.getLogger(__name__)
 CAMERA_TAG = "kamera"
@@ -127,7 +128,7 @@ class CameraWindow(QDialog):
                 return ("missing", error)
             except Exception as error:  # shown to the operator in this window
                 LOG.exception("Kamera-Ablauf fehlgeschlagen")
-                return ("error", error)
+                return ("error", self.window.reason(error))
 
         def finished(result):
             kind, value = result
@@ -135,7 +136,15 @@ class CameraWindow(QDialog):
             self.busy_text = ""
             if kind == "error":
                 self.window.status(str(value))
-                self.say(str(value), "error")
+                self.failed()
+                if isinstance(value, Cancelled):
+                    self.window.read_after_halt()
+                    self.say(str(value), "info")
+                    self.refresh()
+                    return
+                lost = self.window.camera is None or self.window.camera.latest() is None
+                self.say(str(value) + (tr("\n\nDie App startet die Kamera von selbst wieder, sobald sie da ist. Danach "
+                                          "noch einmal starten.") if lost else ""), "error")
             else:
                 done(kind, value)
             self.refresh()
@@ -145,10 +154,12 @@ class CameraWindow(QDialog):
         self.window.guard(lambda: self.window.submit(job, finished, visible=False))
 
     def tick(self):
-        busy = self.window.job is not None
+        busy = self.window.job is not None and not self.window.job_poll
         if not busy and self.pending:
             self.pending = False
             self.busy_text = ""
+            self.failed()
+            self.refresh()
             self.say(tr("Abgebrochen. Rechts neu verbinden und freigeben, dann von vorn."),
                      "error")
         if busy and self.busy_text:
@@ -212,12 +223,17 @@ class CameraWindow(QDialog):
             self.live.marks = self.live.marks + [(self.click[0], self.click[1], "#3a8dff")]
 
     def closeEvent(self, event):
+        if self.pending:
+            self.window.halt()       # never drive on without a window
         self.timer.stop()
         self.window.live_views.discard(self.live)
         super().closeEvent(event)
 
     def refresh(self):
         pass
+
+    def failed(self):
+        """A run ended with an error (camera or connection lost, ...): get ready for the next try."""
 
     def set_buttons(self, items):
         while self.buttons.count():
@@ -230,6 +246,19 @@ class CameraWindow(QDialog):
             self.buttons.addWidget(_big(text, lambda _=False, c=callback: self.window.guard(c), primary))
 
 
+def recognised(window, carriers, ids, chosen):
+    """Plate whose QR code is in the picture. Taught codes count first, then the numbers of printed labels.
+    The chosen plate stays if its own code is among them or nothing is clear."""
+    own = window.plate_code(chosen)
+    if own is not None and own.number in ids:
+        return chosen
+    other = window.plate_with_code(ids)
+    if other is not None:
+        return other
+    hits = [c for c in carriers if ids.intersection(c.marker_ids) and window.plate_code(c) is None]
+    return hits[0] if len(hits) == 1 and chosen not in hits else chosen
+
+
 class PlateWindow(CameraWindow):
     """mode "teach": new geometry from the camera. mode "null": find the plate on the machine now."""
 
@@ -239,6 +268,7 @@ class PlateWindow(CameraWindow):
                          + f" · {carrier.name}")
         self.plate = None
         self.waiting = "A"
+        self.code_note = ""
         self.result = None
         self.labels = {}
         self.has_d = len(carrier.references) == 4
@@ -247,8 +277,11 @@ class PlateWindow(CameraWindow):
             row.setObjectName("state")
             self.steps.addWidget(row)
             self.labels[label] = (row, where)
-        if not self.has_d and (mode == "null" or not window.has("cross_d")):
-            self.labels.pop("D")[0].hide()
+        self.code_row = QLabel()
+        self.code_row.setObjectName("state")
+        self.steps.addWidget(self.code_row)
+        self.code_seen = False      # nulling: the QR code was checked or skipped
+        self.code = None            # teaching: (number, machine XY)
         self.origin_choice = QComboBox()
         self.origin_choice.setVisible(False)
         self.steps.addWidget(self.origin_choice)
@@ -259,8 +292,13 @@ class PlateWindow(CameraWindow):
         for label, (row, where) in self.labels.items():
             reading = self.plate.readings.get(label) if self.plate else None
             wanted = self.plate.labels if self.plate else (LABELS_D if self.has_d else LABELS)
+            row.setVisible(label in wanted or (self.mode == "teach" and self.window.has("cross_d")))
             row.setText(tr("Kreuz {} ({}): ").format(label, where) + ("✓" if reading else
                                                         tr("offen") if label in wanted else tr("optional")))
+        self.show_code()
+        if self.waiting == "QR":
+            self.ask_code()
+            return
         if self.result is not None:
             self.show_result()
             return
@@ -294,14 +332,120 @@ class PlateWindow(CameraWindow):
 
     def restart(self):
         self.plate, self.waiting, self.result, self.click = None, "A", None, None
+        self.code_seen, self.code, self.code_note = False, None, ""
         self.origin_choice.setVisible(False)
         self.say("")
         self.refresh()
 
+    def failed(self):
+        """Nulling always starts over. While teaching, the crosses found so far stay."""
+        if self.result is None and (self.mode == "null" or self.plate is None or not self.plate.readings):
+            self.restart()
+
     def geometry(self, carrier):
         return carrier.references if self.mode == "null" else None
 
+    # -- QR code of the plate (optional) ---------------------------------------------------
+    def stored_code(self, carrier=None):
+        return self.window.plate_code(carrier or self.carrier)
+
+    def show_code(self):
+        stored = self.stored_code()
+        self.code_row.setVisible(self.window.has("labels") and (
+            self.mode == "teach" or stored is not None and self.window.auto_id.isChecked()))
+        if self.mode == "teach":
+            text = tr("✓ Nr. {}").format(self.code[0]) if self.code else tr("optional")
+        else:
+            text = "✓" if self.code_seen else tr("offen")
+        self.code_row.setText(tr("QR-Code: {}").format(text))
+
+    def ask_code(self):
+        if self.mode == "null" and self.result is None:
+            self.instruction.setText(tr("Der QR-Code von „{}“ fehlt an seiner Stelle. Liegt die richtige Platte "
+                                        "auf der Maschine?").format(self.carrier.name))
+            self.set_buttons([(tr("Noch einmal prüfen"), lambda: self.find(None), True),
+                              (tr("Ohne QR-Code weiter"), self.skip_code, False),
+                              (tr("Von vorn beginnen"), self.restart, False)])
+            return
+        self.instruction.setText(tr("Kamera ungefähr über den QR-Code fahren, bis er ganz im Bild ist. Z nicht "
+                                    "verstellen."))
+        self.set_buttons([(tr("QR-Code hier"), self.take_code, True), (tr("Zurück"), self.back_to_result, False)])
+
+    def skip_code(self):
+        self.code_seen = True
+        self.find(None)
+
+    def back_to_result(self):
+        self.waiting = "A"
+        self.refresh()
+
+    def add_code(self):
+        self.waiting = "QR"
+        self.origin_choice.setVisible(False)
+        self.say("")
+        self.refresh()
+
+    def take_code(self):
+        """The camera stands over the code: read its number and remember the place."""
+        window, plate = self.window, self.plate
+        client = window.link_required()
+        if plate.controller is not client:
+            self.restart()
+            raise ValueError(tr("Verbindung wurde neu aufgebaut. Bitte von vorn beginnen."))
+        plate.camera = window.camera
+
+        def operation():
+            here = client.stable_position()
+            if abs(here[2] - plate.z) > 0.05:
+                raise ValueError(tr("Z hat sich seit Kreuz A verändert ({:.2f} → {:.2f} mm). Alle Kreuze auf derselben "
+                                    "Höhe messen.").format(plate.z, here[2]))
+            seen = visible_codes(plate.camera, plate.intrinsics, client.cancel)
+            if not seen:
+                raise NotFound("QR", tr("Kein QR-Code erkannt. Er muss ganz im Bild und scharf sein."))
+            centre = image_centre(plate.camera)
+            number = min(seen, key=lambda key: np.linalg.norm(np.subtract(seen[key], centre)))
+            return number, np.asarray(here[:2]) + plate._off(np.asarray(seen[number], float))
+
+        def done(kind, value):
+            if kind == "missing":
+                self.say(str(value), "error")
+                return
+            window.check_code_free(value[0], self.carrier)
+            if self.mode == "null":
+                turn, shift = plate_pose(self.carrier.references, plate.points())
+                window.set_code(self.carrier, value[0], np.linalg.solve(turn, value[1] - shift))
+                self.code_seen = True
+            else:
+                self.code = value
+            self.waiting = "A"
+
+        self.run(operation, done)
+
+    def check_code(self, window, plate, found, first_look):
+        """After cross A: look at the place of the code. Returns the plate that really lies there.
+        Runs in the background."""
+        stored = self.stored_code(found)
+        if stored is None or not window.auto_id.isChecked():
+            return found
+        if stored.number not in first_look:
+            self.progress(tr("QR-Code prüfen …"))
+            plate.drive_over(stored.point)
+            if plate.controller.cancel.wait(plate.camera.config.get("settle_time", 0.6)):
+                raise RuntimeError(tr("Kameramessung abgebrochen"))
+            seen = visible_codes(plate.camera, plate.intrinsics, plate.controller.cancel)
+            if stored.number not in seen:
+                other = window.plate_with_code(seen)
+                if other is None:
+                    raise NotFound("QR", tr("An der gemerkten Stelle ist QR-Code Nr. {} nicht zu sehen{}.").format(
+                                            stored.number, tr(", sondern Nr. {}").format(", ".join(map(str, seen)))
+                                            if seen else ""))
+                found = other
+                plate.use_plate(found.references, [self.stored_code(found).point])
+        self.code_seen = True
+        return found
+
     def find(self, label, manual=False):
+        """Measure ``label``; nulling then goes on by itself. None = only go on."""
         window = self.window
         client = window.link_required(armed=True)
         window.machine_coordinates()
@@ -312,46 +456,53 @@ class PlateWindow(CameraWindow):
         auto = self.mode == "null"
         carriers = window.usable_carriers() if auto and label == "A" and window.auto_id.isChecked() else []
         feed = self.feed()
+        if self.plate is not None:
+            if self.plate.controller is not client:
+                self.restart()
+                if label != "A":
+                    raise ValueError(tr("Verbindung wurde neu aufgebaut. Bitte von vorn beginnen."))
+            else:
+                self.plate.camera = window.camera       # a new one after the picture was lost
         hint, self.click = self.click, None
 
         def operation():
-            found = self.carrier
+            found, ids = self.carrier, set()
+            self.found = found
             if self.plate is None:
                 if carriers:
                     try:
-                        seen = inspect_burst(window.camera, window.camera.burst(client.abort), intrinsics,
+                        seen = inspect_burst(window.camera, window.camera.burst(client.cancel), intrinsics,
                                              {True, False})
                         ids = {key for _, key in seen}
-                        hits = [c for c in carriers if ids.intersection(c.marker_ids)]
-                        if len(hits) == 1:
-                            found = hits[0]
+                        found = self.found = recognised(window, carriers, ids, self.carrier)
                     except Exception:
-                        pass  # no QR code in view: keep the chosen plate
+                        LOG.info("Kein QR-Code beim Start gelesen", exc_info=True)     # keep the chosen plate
+                stored = self.stored_code(found) if auto else None
                 self.plate = PlateRun(window.camera, client, plane, intrinsics, feed, self.geometry(found),
-                                      folder=window.directory, progress=self.progress, planes=planes)
-            if manual:
+                                      folder=window.directory, progress=self.progress, planes=planes,
+                                      reach=[stored.point] if stored else [])
+            if label is None:
+                pass
+            elif manual:
                 self.plate.take_centre(label)
             else:
                 self.progress(tr("Kreuz {} suchen …").format(label))
                 self.plate.centre_on(label, near=hint, search=0.12 if hint else 1.0)
+            if auto and not self.code_seen:
+                found = self.found = self.check_code(window, self.plate, found, ids)
             if auto:
                 for next_label in self.plate.labels:
                     if next_label not in self.plate.readings:
                         self.plate.drive_to(next_label)
             if self.plate.complete():
                 self.plate.check_return()
-            return found
 
         def done(kind, value):
+            self.show_plate(self.found)
             if kind == "missing":
                 self.waiting = value.label
                 self.say(str(value), "error")
                 return
-            if value is not self.carrier:
-                self.carrier = value
-                window.select_carrier(value.id)
-                self.setWindowTitle(tr("Platte nullen · {}").format(value.name))
-                self.heading.setText(self.windowTitle())
             if self.plate.complete():
                 self.finish()
             else:
@@ -359,6 +510,17 @@ class PlateWindow(CameraWindow):
                 self.say(tr("Kreuz {} gefunden.").format(label), "ok")
 
         self.run(operation, done)
+
+    def show_plate(self, found):
+        """The QR code told that another plate than the chosen one lies there."""
+        if found is self.carrier:
+            return
+        self.code_note = tr("QR-Code: Es liegt „{}“ auf der Maschine, nicht „{}“. Platte umgestellt.\n").format(
+            found.name, self.carrier.name)
+        self.carrier, self.has_d = found, len(found.references) == 4
+        self.window.select_carrier(found.id)
+        self.setWindowTitle(tr("Platte nullen · {}").format(found.name))
+        self.heading.setText(self.windowTitle())
 
     def finish(self):
         points = self.plate.points()
@@ -407,17 +569,21 @@ class PlateWindow(CameraWindow):
         if self.mode == "null":
             alignment = self.result.alignment
             self.instruction.setText(tr("Fertig. Weiter mit „Programm ausrichten“."))
-            self.say(tr("✓ Platte {} genullt\nDrehung {:+.2f}° · Abweichung {:.2f} mm\n").format(
+            self.say(self.code_note + tr("✓ Platte {} genullt\nDrehung {:+.2f}° · Abweichung {:.2f} mm\n").format(
                         self.carrier.name, alignment.angle, alignment.distance_error)
                      + (alignment.correction_text() + "\n" if alignment.linear is not None else "")
                      + " ".join(self.plate.notes), "ok")
-            self.set_buttons([(tr("Fertig"), self.close, True),
-                              (tr("Kontrolle: Fräser über Kreuz A fahren"), self.tip_over_a, False),
-                              (tr("Platte fotografieren"), self.photograph, False),
-                              (tr("Nochmal nullen"), self.restart, False)])
+            buttons = [(tr("Fertig"), self.close, True),
+                       (tr("Kontrolle: Fräser über Kreuz A fahren"), self.tip_over_a, False),
+                       (tr("Platte fotografieren"), self.photograph, False),
+                       (tr("Nochmal nullen"), self.restart, False)]
+            if self.window.has("labels") and self.stored_code() is None:
+                buttons.insert(3, (tr("QR-Code dazunehmen"), self.add_code, False))
+            self.set_buttons(buttons)
         else:
             points = [np.asarray(p) for p in self.result]
             names = LABELS_D[:len(points)]
+            self.origin_choice.setVisible(True)
             self.instruction.setText(
                 tr("Alle Kreuze gefunden. Nullpunkt wählen und speichern. Liegt er woanders, danach unter "
                    "„Platten“ mit „Nullpunkt hier“ festlegen."))
@@ -427,6 +593,9 @@ class PlateWindow(CameraWindow):
             buttons = [(tr("Speichern"), self.save, True)]
             if len(points) == 3 and self.window.has("cross_d"):
                 buttons.append((tr("Kreuz D dazunehmen"), self.add_d, False))
+            if self.window.has("labels"):
+                buttons.append((tr("QR-Code neu einlesen") if self.code else tr("QR-Code dazunehmen"), self.add_code,
+                                False))
             buttons.append((tr("Von vorn beginnen"), self.restart, False))
             self.set_buttons(buttons)
 
@@ -449,6 +618,8 @@ class PlateWindow(CameraWindow):
         updated = Carrier(**(asdict(self.carrier) | {"references": self.result, "origin": origin,
                                                      "calibration_tag": CAMERA_TAG}))
         self.window.save_carrier(updated, self.carrier.id)
+        if self.code:
+            self.window.set_code(updated, *self.code)
         self.window.set_plate_pose(updated.id, np.eye(2), np.zeros(2))
         self.window.saved(tr("Platte {} eingelernt.").format(updated.name))
         self.close()
@@ -580,6 +751,7 @@ class SpindleWindow(CameraWindow):
         click, self.click = self.click, None
         number, self.need_click = self.need_click, None
         calibration = self.calibration
+        calibration.camera = self.window.camera         # a new one after the picture was lost
 
         def operation():
             if number == 1:

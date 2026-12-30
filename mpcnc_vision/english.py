@@ -355,8 +355,6 @@ TEXTS = {
     "Viertes Kreuz D": "Fourth cross D",
     "Misst auch Streckung und Schiefe der Platte und rechnet sie ins Programm ein.":
         "Also measures stretch and skew of the plate and corrects the program for it.",
-    "QR-Etiketten": "QR labels",
-    "Platten am gedruckten Etikett erkennen und einmessen.": "Recognise and measure plates by a printed label.",
     "Höhe messen": "Measure height",
     "Oberfläche an mehreren Punkten von Hand antasten und Neigung prüfen.":
         "Probe the surface by hand at several points and check the tilt.",
@@ -636,7 +634,6 @@ TEXTS = {
     "Einmessung gültig": "Zeroing valid for",
     "Danach muss die Platte neu genullt werden.": "After that the plate must be zeroed again.",
     "Nullpunkt": "Zero",
-    "QR-Code {} · {}": "QR code {} · {}",
     "Einmal je Platte. Kreuz A unten links, B oben links, C unten rechts. Bleibt gespeichert.":
         "Once per plate. Cross A bottom left, B top left, C bottom right. Stays stored.",
     "Oder Fräserspitze auf das Kreuz fahren:": "Or move the tool tip onto the cross:",
@@ -696,7 +693,6 @@ TEXTS = {
     "Name eintragen": "Enter a name",
     "Diese Nummer gibt es schon": "This number already exists",
     "Platte {}": "Plate {}",
-    "Nummer des QR-Etiketts": "Number of the QR label",
     "Auf welcher Seite der Maschine sitzt der Endschalter?": "On which side of the machine is the end switch?",
     "Endschalter {}": "End switch {}",
     "0° (wie geliefert)": "0° (as delivered)",
@@ -1010,7 +1006,6 @@ TEXTS = {
     "Das Programm fährt in {} {:.1f} mm über den Endschalter hinaus.":
         "In {} the program goes {:.1f} mm beyond the end switch.",
     "Hinweis bestätigt. Noch einmal START drücken, um loszufahren.": "Confirmed. Press START once more to begin.",
-    "Programm nach dem Werkzeugwechsel nicht fortgesetzt.": "Program not continued after the tool change.",
     "{} Vor dem nächsten Start neu nullen.": "{} Zero again before the next start.",
     "WEITER  (Enter halten)": "CONTINUE  (hold Enter)",
     "Z0 = Werkstückoberfläche. Tastplatte und Klemme wegnehmen.":
@@ -1137,7 +1132,6 @@ TEXTS = {
     "Das Programm fräst nichts": "The program does not mill anything",
     "Höhenraster unvollständig": "Height grid incomplete",
     "Punkt {} von {}": "Point {} of {}",
-    "STOPP gedrückt. Abtasten beendet.": "STOP pressed. Probing ended.",
     "Punkt {} liegt {:+.2f} mm neben Z0, erlaubt sind {:g} mm. Tastplatte und Klemme prüfen.":
         "Point {} is {:+.2f} mm off Z0, {:g} mm allowed. Check touch plate and clamp.",
     "Demo-Platte": "Demo plate",
@@ -1151,7 +1145,6 @@ TEXTS = {
     "Kamera für Livebild und Messung": "Camera for live image and measuring",
     "Kameras suchen": "Search cameras",
     "STOPP": "STOP",
-    "Hält die Maschine an. Ersetzt nicht den Not-Aus.": "Stops the machine. Does not replace the emergency stop.",
     "Platten": "Plates",
     "Einstellungen": "Settings",
     "Maschine": "Machine",
@@ -1396,8 +1389,6 @@ TEXTS = {
     "Noch kein Programm. Unter „Platten“ eine Datei wählen.": "No program yet. Choose a file under “Plates”.",
     "\n{}: Streckung {:+.3f} % / {:+.3f} % · Schiefe {:+.3f}°": "\n{}: stretch {:+.3f} % / {:+.3f} % · skew {:+.3f}°",
     "Kamerasimulation startet noch": "The camera simulation is still starting",
-    "Die Maschine fährt auf der jetzigen Höhe {} Stellen ab. Weg frei und Spindel aus?":
-        "The machine visits {} places at the current height. Path clear and spindle off?",
     "Die Platte liegt außerhalb des freigegebenen Fahrbereichs": "The plate is outside the permitted travel range",
     "Foto der Platte gespeichert.": "Photo of the plate saved.",
     "{} ist noch nicht eingelernt (Seite „Platten“).": "{} is not taught yet (page “Plates”).",
@@ -1483,7 +1474,6 @@ TEXTS = {
     "Fehler auslösen": "Cause an error",
     "Keine Steuerung am USB gefunden. ": "No controller found on USB. ",
     "Mehrere Anschlüsse gefunden: {}. ": "Several ports found: {}. ",
-    "STOPP gedrückt": "STOP pressed",
     "Untere linke Ecke des Etiketts (X {:.3f} / Y {:.3f})": "Bottom left corner of the label (X {:.3f} / Y {:.3f})",
     "Später mit der Spindel einlernen (eigene Schaltfläche)": "Later with the spindle (separate button)",
     "Maschinen-X/Y selbst eintragen": "Enter machine X/Y myself",
@@ -1594,4 +1584,102 @@ TEXTS = {
     "Angelernt. Die Form ist nicht symmetrisch, deshalb gilt genau der Punkt, den du angeklickt hast.":
         "Taught. The shape is not symmetric, so exactly the point you clicked counts.",
     "Noch einmal": "Again",
+    "\n\nDie App startet die Kamera von selbst wieder, sobald sie da ist. Danach noch einmal starten.":
+        "\n\nThe app restarts the camera by itself as soon as it is back. Then start again.",
+    "✓ Nr. {}": "✓ No. {}",
+    "QR-Code: {}": "QR code: {}",
+    "QR-Code": "QR code",
+    "QR-Codes": "QR codes",
+    "Der QR-Code von „{}“ fehlt an seiner Stelle. Liegt die richtige Platte auf der Maschine?":
+        "The QR code of “{}” is not at its place. Is the right plate on the machine?",
+    "Noch einmal prüfen": "Check again",
+    "Ohne QR-Code weiter": "Continue without QR code",
+    "Kamera ungefähr über den QR-Code fahren, bis er ganz im Bild ist. Z nicht verstellen.":
+        "Move the camera roughly above the QR code until all of it is in the picture. Do not change Z.",
+    "QR-Code hier": "QR code here",
+    "Zurück": "Back",
+    "Verbindung wurde neu aufgebaut. Bitte von vorn beginnen.": "The connection was made again. Please start over.",
+    "Kein QR-Code erkannt. Er muss ganz im Bild und scharf sein.":
+        "No QR code recognised. All of it must be in the picture and in focus.",
+    "QR-Code prüfen …": "Checking the QR code …",
+    "An der gemerkten Stelle ist QR-Code Nr. {} nicht zu sehen{}.":
+        "QR code no. {} is not visible at its stored place{}.",
+    ", sondern Nr. {}": ", but no. {}",
+    "QR-Code: Es liegt „{}“ auf der Maschine, nicht „{}“. Platte umgestellt.\n":
+        "QR code: “{}” is on the machine, not “{}”. Switched to that plate.\n",
+    "QR-Code dazunehmen": "Add QR code",
+    "QR-Code neu einlesen": "Read QR code again",
+    "Nr. {}, wird beim Nullen geprüft": "No. {}, checked while zeroing",
+    "QR-Codes drucken (PDF)": "Print QR codes (PDF)",
+    "QR-Code entfernen": "Remove QR code",
+    "QR-Codes für Platten": "QR codes for plates",
+    "Einen Code mit seinem weißen Rand ausschneiden und flach auf die Platte kleben, am besten bei allen "
+    "Platten an dieselbe Stelle. Jeden Code nur einmal verwenden. Danach in der App beim Einlernen oder nach "
+    "dem Nullen „QR-Code dazunehmen“.":
+        "Cut out a code with its white border and stick it flat on the plate, best at the same place on all "
+        "plates. Use each code only once. Then choose “Add QR code” in the app while teaching or after zeroing.",
+    "Nr. {}": "No. {}",
+    "QR-Codes passen nicht auf eine A4-Seite": "QR codes do not fit on an A4 page",
+    "QR-Code Nr. {} klebt schon auf „{}“. Jede Platte braucht eine eigene Nummer.":
+        "QR code no. {} is already on “{}”. Each plate needs its own number.",
+    "QR-Code Nr. {} gemerkt. Er wird beim Nullen geprüft.": "QR code no. {} stored. It is checked while zeroing.",
+    "Für diese Platte ist kein QR-Code eingelernt.": "No QR code is taught for this plate.",
+    "QR-Code entfernt. Die Platte geht jetzt ohne.": "QR code removed. The plate now works without.",
+    "QR-Codes speichern": "Save QR codes",
+    "QR-Codes.pdf": "QR-codes.pdf",
+    "QR-Codes gespeichert. Ausdrucken, einen ausschneiden und auf die Platte kleben.":
+        "QR codes saved. Print them, cut one out and stick it on the plate.",
+    "Ein QR-Code auf der Platte zeigt beim Nullen, ob die richtige aufliegt. Ohne geht es genauso.":
+        "A QR code on the plate shows while zeroing whether the right one is on the machine. It works just as "
+        "well without.",
+    "Pause im Programm": "Pause in the program",
+    "Parken": "Park",
+    "Parkposition": "Parking position",
+    "Hier wartet der Fräser nach dem Programm, bei Werkzeugwechsel und bei M0. Z fährt vorher auf die höchste "
+    "Höhe des Programms. Die Stelle zählt ab X0/Y0.":
+        "The cutter waits here after the program, at tool changes and at M0. Z first rises to the highest "
+        "height of the program. The place counts from X0/Y0.",
+    "Hier parken": "Park here",
+    "Parkposition eingeben": "Enter parking position",
+    "Parken wie im Programm": "Park as in the program",
+    "Parkt bei X {:g} / Y {:g}": "Parks at X {:g} / Y {:g}",
+    "Parkt wie im Programm": "Parks as in the program",
+    "Erst den Werkzeugwechsel oder die Pause beenden.": "First finish the tool change or the pause.",
+    "Die Parkposition ist zu weit vom Nullpunkt weg.": "The parking position is too far from the zero point.",
+    "Parkposition gespeichert.": "Parking position saved.",
+    "Parkt wieder wie im Programm.": "Parks as in the program again.",
+    "{} in mm, gezählt ab dem Nullpunkt": "{} in mm, counted from the zero point",
+    "Fräser steht auf der Parkposition.": "The cutter is at the parking position.",
+    "PAUSE IM PROGRAMM · Weiter mit Enter halten.\nDer Fräser fährt hoch, über die letzte Stelle und fräst "
+    "weiter.":
+        "PAUSE IN THE PROGRAM · Hold Enter to continue.\nThe cutter rises, moves above the last place and "
+        "continues.",
+    "Programm nicht fortgesetzt.": "Program not continued.",
+    "Abbrechen": "Cancel",
+    "Angehalten. Verbindung und Position bleiben erhalten, du kannst neu starten.":
+        "Halted. Connection and position are kept, you can start again.",
+    "Anhalten": "Halt",
+    "Beendet nur den laufenden Vorgang (auch mit Esc). Verbindung und Nullpunkt bleiben. Ein Programm macht "
+    "Pause.":
+        "Ends only the current operation (Esc works too). Connection and zero point stay. A program pauses.",
+    "Der Fräser steht jetzt {:.1f} mm über Z0.": "The cutter is now {:.1f} mm above Z0.",
+    "Die App weiß nicht, wie hoch der Fräser steht, weil Z nicht genullt ist. Bitte nachsehen.":
+        "The app does not know the height of the cutter because Z is not zeroed. Please have a look.",
+    "Die Maschine fährt gleich selbst über {:.0f} × {:.0f} mm und auch ein Stück neben die Platte. "
+    "Kamerahalter und Fräser müssen überall über Klemmen, Schrauben und Werkstück hinwegkommen.":
+        "The machine is about to drive over {:.0f} × {:.0f} mm by itself, also a little beside the plate. "
+        "Camera holder and cutter must clear all clamps, screws and the workpiece.",
+    "Fotografieren": "Take photo",
+    "Nur so weit, wie Z oben noch Platz hat und das Bild scharf bleibt.":
+        "Only as far as Z has room at the top and the picture stays sharp.",
+    "Z vorher hochfahren um": "First raise Z by",
+    "Spindel aus, Weg frei? Sofort anhalten: roter Knopf im Steuerkreuz oder Esc.":
+        "Spindle off, path clear? To halt at once: red button in the steering cross or Esc.",
+    "Programm angehalten. Auf der Seite „Sender“ weiter oder abbrechen.":
+        "Program halted. Continue or end it on the page \"Sender\".",
+    "Wird angehalten …": "Halting …",
+    "Hält die Maschine an und sperrt die Verbindung, danach neu verbinden und nullen. Nur den Vorgang beenden: "
+    "„Anhalten“ im Steuerkreuz. Ersetzt nicht den Not-Aus.":
+        "Stops the machine and locks the connection; then connect and zero again. To end only the operation: "
+        "\"Halt\" in the steering cross. Does not replace the emergency stop.",
 }

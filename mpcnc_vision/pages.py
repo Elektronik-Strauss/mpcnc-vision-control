@@ -165,8 +165,7 @@ class PlatePreview(QWidget):
         painter.setPen(QColor("#586971"))
         painter.setFont(self.font())
         painter.drawText(QRectF(8, 4, self.width() - 16, 18), Qt.AlignmentFlag.AlignLeft,
-                         tr("QR-Code {} · {}").format(
-                            self.carrier.marker_ids[0], tr("eingelernt") if taught else tr("noch nicht eingelernt")))
+                         tr("eingelernt") if taught else tr("noch nicht eingelernt"))
 
 
 class CarrierPage(QWidget):
@@ -242,6 +241,9 @@ class CarrierPage(QWidget):
         form.addRow("Name", self.name)
         form.addRow(tr("Nummer"), self.number)
         form.addRow(tr("QR-Code-Nummer"), self.code)
+        self.taught_code = QLabel("")
+        self.taught_code.setWordWrap(True)
+        form.addRow(tr("QR-Code"), self.taught_code)
         self.form = form
         form.addRow(tr("CNC-Programm"), program_line)
 
@@ -299,6 +301,8 @@ class CarrierPage(QWidget):
         buttons.addWidget(more_menu(window, tr("Mehr …"), [
             (tr("Kreuze drucken (PDF)"), window.cross_sheet),
             (tr("Kreuz D entfernen"), window.remove_d, "cross_d"),
+            (tr("QR-Codes drucken (PDF)"), window.code_sheet, "labels"),
+            (tr("QR-Code entfernen"), window.remove_code, "labels"),
             (tr("QR-Etikett drucken (PDF)"), window.workpiece_sheet, "labels"),
             (tr("QR-Marker als Bild speichern"), window.generate_markers, "labels"),
             (tr("Mit QR-Etikett einlernen"), window.teach, "labels"),
@@ -309,7 +313,15 @@ class CarrierPage(QWidget):
         right.addStretch()
 
     def features_changed(self):
-        self.form.setRowVisible(self.code, self.window.has("labels"))
+        self.show_code(self.window.carriers.get(self.window.tray.currentData()))
+
+    def show_code(self, carrier):
+        """A code taught with the camera, or the number of a printed label to type in."""
+        code = self.window.plate_code(carrier)
+        self.form.setRowVisible(self.code, self.window.has("labels") and code is None)
+        self.form.setRowVisible(self.taught_code, code is not None)
+        if code is not None:
+            self.taught_code.setText(tr("Nr. {}, wird beim Nullen geprüft").format(code.number))
 
     # -- data -----------------------------------------------------------------------------
     def refresh(self, carriers, current):
@@ -350,6 +362,7 @@ class CarrierPage(QWidget):
             self.number.setText("")
             self.program.setText("–")
             return
+        self.show_code(carrier)
         self.name.setText(carrier.name)
         self.number.setText(carrier.id)
         self.code.setValue(carrier.marker_ids[0])
@@ -431,15 +444,8 @@ class CarrierPage(QWidget):
                 number))
         if not ok:
             return
-        free = window.free_marker_ids()
-        code = free[0]
-        if window.has("labels"):
-            code, ok = QInputDialog.getInt(self, tr("Neue Platte"), tr("Nummer des QR-Etiketts"), code, 0, 999)
-            if not ok:
-                return
-        others = [key for key in free if key != code][:2]
         carrier = Carrier(id=number, name=name.strip() or tr("Platte {}").format(number), dimensions=[100.0, 100.0],
-                          marker_ids=[code, *others], references=[[0.0, 0.0], [0.0, 100.0], [100.0, 0.0]],
+                          marker_ids=window.free_marker_ids(), references=[[0.0, 0.0], [0.0, 100.0], [100.0, 0.0]],
                           origin=[0.0, 0.0], program="", limits={}, height_positions=[], calibration_tag="")
         window.save_carrier(carrier)
         window.status(tr("Platte {} angelegt. Jetzt „Mit Kamera einlernen“ drücken.").format(number))

@@ -15,7 +15,7 @@ import threading
 import time
 
 from ..gcode import arc_centre, arc_points, parse_line
-from .base import AXES, Controller, LinkError
+from .base import AXES, Cancelled, Controller, LinkError
 from ..i18n import tr
 
 LOG = logging.getLogger("marlin")
@@ -44,6 +44,7 @@ class Marlin(Controller):
     firmware = "Marlin"
     gentle_stop = False  # planned moves run out first, so STOPP halts hard
     JOG_LEAD = 0.5       # held jog: what is queued cannot be cancelled gently, so keep it short
+    PIECE = 0.15         # s of travel per line, so that "Anhalten" lets only a short rest run out
     BOOT = 8.0           # s a board may need after the port was opened
 
     def __init__(self, *args, rapid_xy=2400.0, rapid_z=480.0, **kwargs):
@@ -53,6 +54,7 @@ class Marlin(Controller):
         self.caps = {}
         self.until = 0.0          # when the moves sent so far should be finished
         self.time_scale = 1.0     # the simulator runs faster than real time
+        self.probing = False
         self.planned = None       # machine position after everything sent so far
         self.wanted_feed = None   # feed override asked for while a program runs
         self.override_lock = threading.Lock()
@@ -92,8 +94,13 @@ class Marlin(Controller):
     def _answer(self, line, limit, quiet):
         data, again = [], None
         deadline = time.monotonic() + limit
+        stopped = False
         while True:
-            reply = self.transport.readline(0.1)
+            if self.probing and self.cancel.is_set() and not stopped and not self.abort.is_set():
+                stopped = True
+                LOG.info("TX M410 (Antasten anhalten)")
+                self.transport.write(b"M410\n")       # at probing speed nothing gets lost
+            reply = self.transport.readline(0.05 if self.probing else 0.1)
             if self.abort.is_set():
                 raise LinkError(tr("STOPP gedrückt. Neu verbinden und neu nullen."))
             if reply is None:
@@ -116,7 +123,7 @@ class Marlin(Controller):
                 again = int(match.group(1))
                 continue
             if reply.lower().startswith("error"):
-                if SERIAL_NOISE.search(reply):
+                if stopped or SERIAL_NOISE.search(reply):
                     continue                         # "Resend" follows
                 self._fail(tr("Marlin meldet beim Befehl „{}“: {}").format(
                               line, reply.partition(':')[2].strip() or reply))
@@ -253,6 +260,25 @@ class Marlin(Controller):
         self._expect(distance, feed)
         self.planned = tuple(goal)
 
+    def _go(self, targets, distance, feed, *, delta=False):
+        """In short pieces: what Marlin has planned cannot be cancelled gently, so little is planned ahead."""
+        self.check_cancel()
+        start = self.planned
+        goal = [here + targets.get(axis, 0.0) if delta else targets.get(axis, here) for axis, here in zip(AXES, start)]
+        count = max(1, math.ceil(math.dist(start, goal) / (feed / 60.0 * self.PIECE)))
+        self.moving = True
+        try:
+            for step in range(1, count + 1):
+                while self.until - time.monotonic() > self.JOG_LEAD * self.time_scale and not self.cancel.is_set():
+                    self.cancel.wait(0.01)
+                if self.cancel.is_set():
+                    break
+                self.send_move({axis: goal[i] if step == count else start[i] + (goal[i] - start[i]) * step / count
+                                for i, axis in enumerate(AXES) if axis in targets}, feed)
+            self._wait_idle(self._motion_timeout(distance, feed))
+        finally:
+            self.moving = False
+
     def send_jog(self, delta, feed):
         self.send_move({axis: self.planned[AXES.index(axis)] + value for axis, value in delta.items()}, feed)
 
@@ -269,8 +295,18 @@ class Marlin(Controller):
 
     def send_probe(self, work_z, feed, deadline):
         self._require_armed()
-        answer = self.exchange(f"G38.2 {word('Z', work_z)} {word('F', feed)}",
-                               timeout=max(5.0, deadline - time.monotonic()))
+        self.probing = True
+        try:
+            answer = self.exchange(f"G38.2 {word('Z', work_z)} {word('F', feed)}",
+                                   timeout=max(5.0, deadline - time.monotonic()))
+        finally:
+            self.probing = False
+        if self.cancel.is_set() and not self.abort.is_set():
+            while self.transport.readline(0.5) is not None:      # the other ok: probe and M410 answer both
+                pass
+            self.until = 0.0
+            self.status()                    # read back where it stands
+            raise Cancelled()
         if self.unknown(answer):
             self._fail(tr("Diese Marlin-Firmware kann nicht antasten (G38_PROBE_TARGET einschalten)."))
         if any("failed" in line.lower() for line in answer):

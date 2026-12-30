@@ -83,7 +83,7 @@ class ArrowKeys(QObject):
                 self.panel.redirect(self.direction())
                 return True
             panel = self.target_panel()
-            if panel is None or not panel.isEnabled():
+            if panel is None or not panel.keys_on:
                 return False
             self.panel, self.held = panel, {code: entry}
             self.tap = self.direction()

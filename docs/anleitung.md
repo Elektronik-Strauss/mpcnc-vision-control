@@ -41,9 +41,20 @@ Eine Platte ist das, worauf das Werkstück liegt, oder das Werkstück selbst.
 4. Liegt der Nullpunkt deines CAM-Programms nicht auf Kreuz A: Fräser dorthin fahren, „Nullpunkt hier“.
 5. Mit „Datei wählen“ das G-Code-Programm zuordnen.
 
-„Platte fotografieren“ fährt die Platte ab. Das Foto liegt danach hinter der Zeichnung und hinter der Vorschau im Sender.
+„Platte fotografieren“ fährt die Platte ab. Vorher muss der Fräser höher stehen als alle Klemmen und Schrauben. Das Foto liegt danach hinter der Zeichnung und hinter der Vorschau im Sender.
 
 Die Platte so einlernen, wie die Maschine genau arbeitet. Diese Messung ist später der Maßstab.
+
+### QR-Code auf der Platte (wenn du willst)
+
+Damit merkt die App, wenn die falsche Platte aufliegt. Unter **Einstellungen** „QR-Codes“ einschalten, dann:
+
+1. **Platten**, „Mehr“, „QR-Codes drucken (PDF)“. Einen Code ausschneiden und aufkleben, am besten immer an dieselbe Stelle.
+2. Beim Einlernen nach den Kreuzen, oder bei einer schon eingelernten Platte nach dem Nullen: „QR-Code dazunehmen“.
+3. Kamera über den Code fahren, „QR-Code hier“. Die App liest die Nummer und merkt sich die Stelle.
+
+Beim Nullen fährt die Kamera nach Kreuz A dorthin. Klebt dort der Code einer anderen eingelernten Platte, stellt die App
+auf diese um und sagt es. Fehlt der Code, hält sie an und fragt. Platten ohne Code wählst du wie bisher von Hand aus.
 
 ## 4. Fräsen
 
@@ -60,11 +71,19 @@ Ein weiteres Programm auf derselben Platte: „Weiteres Programm …“, ohne ne
 |---|---|
 | Enter halten | Start, nach Pause weiter (Seite Sender) |
 | Leertaste | Pause |
-| Esc | Pause, noch einmal: Abbruch |
+| Esc | Fahrt anhalten. Im Programm: Pause, noch einmal: Abbruch |
 | + und − | Vorschub 10 % schneller oder langsamer |
 | Pfeiltasten, Bild auf/ab | X, Y und Z fahren |
 
 Fährst du ohne Kamera, geht der Sender auch allein: „Andere Datei …“, mit „X = 0“, „Y = 0“, „Z = 0“ nullen, starten.
+
+### Parkposition
+
+Normalerweise endet ein Programm bei X0/Y0. Soll der Fräser woanders warten: auf der Seite **Sender** X und Y nullen, den
+Fräser an die gewünschte Stelle fahren und unter „Nullpunkt“ im Menü „…“ „Hier parken“ wählen.
+
+Dort wartet er nach dem Programm, beim Werkzeugwechsel und bei M0. Vorher fährt Z auf die höchste Höhe des Programms. Auf
+dem Weg dorthin dürfen keine Spannmittel höher stehen. Die Stelle zählt ab X0/Y0, wandert also mit der Platte mit.
 
 ### Werkzeugwechsel
 
@@ -111,7 +130,7 @@ Unter **Einstellungen** ein- und ausschaltbar:
 | Starttaster | Start mit einem Taster an der Maschine, praktisch für Serien |
 | Endschalter als Bezug | findet Schrittverluste, holt X0/Y0 nach einem Neustart zurück |
 | Viertes Kreuz D | gleicht Streckung und Schiefe der Platte aus |
-| QR-Etiketten | erkennt Platten am Etikett |
+| QR-Codes | prüft beim Nullen, ob die richtige Platte aufliegt |
 | Höhe messen | Neigung der Oberfläche von Hand prüfen |
 | Höhe ausgleichen | tastet ein Raster ab, das Programm folgt der Oberfläche |
 | Expertenfunktionen | Einzelschritte, Einstellungen als Text |

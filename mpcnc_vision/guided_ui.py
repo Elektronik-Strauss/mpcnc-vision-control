@@ -320,7 +320,7 @@ class GuidedPlaneDialog(QDialog):
 
         def acquire():
             xyz = client.stable_position()
-            raw = camera.burst(client.abort)
+            raw = camera.burst(client.cancel)
             client.expect_position(xyz, tolerance=.01)
             return xyz, inspect_burst(camera, raw, intrinsics, {precision})
 

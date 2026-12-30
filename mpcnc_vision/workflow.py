@@ -53,6 +53,12 @@ def inspect_burst(camera, raw, intrinsics, precision_modes):
     return result
 
 
+def visible_codes(camera, intrinsics, abort=None):
+    """{number: pixel} of all codes in the picture now."""
+    seen = inspect_burst(camera, camera.burst(abort), intrinsics, {False})
+    return {key: hit.center for (_, key), hit in seen.items()}
+
+
 def identify_groups(candidates, hits, plane, spindle_xy):
     results = {}
     for carrier in candidates:
@@ -80,7 +86,7 @@ def capture_groups(camera, controller, candidates, plane, intrinsics, expected_z
     if expected_z is not None and abs(current[2] - expected_z[0]) > expected_z[1]:
         raise ValueError(tr("Kamera steht nicht auf der kalibrierten Höhe Z {:.3f} mm (aktuell {:.3f} mm)").format(
                             expected_z[0], current[2]))
-    raw = camera.burst(controller.abort)
+    raw = camera.burst(controller.cancel)
     controller.expect_position(current, tolerance=0.01)
     hits = inspect_burst(camera, raw, intrinsics, {carrier.precision for carrier in candidates})
     return identify_groups(candidates, hits, plane, current[:2])

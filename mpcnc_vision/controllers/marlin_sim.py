@@ -25,6 +25,8 @@ class MarlinSimulator:
         self.garble = set()          # line numbers that arrive broken once
         self.feed = 100
         self.sensor_z = None
+        self.probe_rate = None       # mm per second while probing, None = done at once
+        self.probe_goal = None
         self.pressed = set()         # inputs as M119 names them: "x_min", "z_probe"
         self.dwell = 0.0
         self.last = time.monotonic()
@@ -49,6 +51,9 @@ class MarlinSimulator:
         if raw == "M410" and self.emergency_parser:
             self.commands.append(raw)
             self._quickstop()
+            if self.probe_goal is not None:
+                self.probe_goal = None
+                self.out.extend(["Error:Failed to reach target", "ok"])
             self.out.append("ok")
             return
         match = re.fullmatch(r"N(-?\d+) (.*)\*(\d+)", raw)
@@ -74,7 +79,7 @@ class MarlinSimulator:
             if self.out:
                 return self.out.popleft()
             if time.monotonic() >= deadline or not (self.blocks or self.waiting or self.dwell):
-                if not (self.blocks or self.waiting or self.dwell):
+                if not (self.blocks or self.waiting or self.dwell or self.probe_goal is not None):
                     time.sleep(min(timeout, 0.002))
                 return None
             time.sleep(0.0005)
@@ -82,6 +87,12 @@ class MarlinSimulator:
     def _advance(self):
         now = time.monotonic()
         spare, self.last = (now - self.last) * self.speedup, now
+        if self.probe_goal is not None:
+            self.machine["Z"] -= spare * self.probe_rate
+            if self.machine["Z"] > max(self.probe_goal, -math.inf if self.sensor_z is None else self.sensor_z):
+                return
+            goal, self.probe_goal = self.probe_goal, None
+            self._probe_end(goal)
         while self.blocks and spare > 0:
             block = self.blocks[0]
             step = min(block[1], spare * self.feed / 100)
@@ -101,6 +112,14 @@ class MarlinSimulator:
                 return
             self.waiting.popleft()
             self._execute(code, text)
+
+    def _probe_end(self, target):
+        hit = self.sensor_z is not None and target <= self.sensor_z
+        self.machine["Z"] = self.sensor_z if hit else target
+        self.planned = dict(self.machine)
+        if not hit:
+            self.out.append("Error:Failed to reach target")
+        self.out.append("ok")
 
     def _quickstop(self):
         self._advance()
@@ -156,11 +175,11 @@ class MarlinSimulator:
                 self.out.append(f'echo:Unknown command: "{text}"')
             else:
                 target = words["Z"] + self.offset["Z"]
-                hit = self.sensor_z is not None and target <= self.sensor_z <= self.machine["Z"]
-                self.machine["Z"] = self.sensor_z if hit else target
-                self.planned = dict(self.machine)
-                if not hit:
-                    self.out.append("Error:Failed to reach target")
+                if self.probe_rate:
+                    self.probe_goal = target
+                    return
+                self._probe_end(target)
+                return
         elif code == "M220":
             self.feed = words["S"]
         elif code == "M410":

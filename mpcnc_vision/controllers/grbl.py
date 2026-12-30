@@ -9,7 +9,7 @@ import math
 import re
 import time
 
-from .base import AXES, Controller, LinkError, argument
+from .base import AXES, Cancelled, Controller, LinkError, argument
 from ..i18n import tr
 
 LOG = logging.getLogger("grbl")
@@ -23,7 +23,7 @@ OVERRIDES = {
     "rapid": {100: b"\x95", 50: b"\x96", 25: b"\x97"},
     "spindle": {0: b"\x99", 10: b"\x9a", -10: b"\x9b", 1: b"\x9c", -1: b"\x9d"},
 }
-FEED_HOLD, STATUS_QUERY, JOG_CANCEL = b"!", b"?", b"\x85"
+FEED_HOLD, STATUS_QUERY, JOG_CANCEL, SOFT_RESET = b"!", b"?", b"\x85", b"\x18"
 
 
 def pins(line):
@@ -97,7 +97,9 @@ class Grbl(Controller):
     firmware = "GRBL"
 
     def send_move(self, targets, feed):
-        self._write("G53 G1 " + " ".join(f"{a}{argument(v)}" for a, v in targets.items()) + f" F{argument(feed)}")
+        """As a jog, because only a jog can be cancelled (0x85) with a proper stop and nothing left behind."""
+        self._write("$J=G53 G90 G21 " + " ".join(f"{a}{argument(v)}" for a, v in targets.items())
+                    + f" F{argument(feed)}")
 
     def send_jog(self, delta, feed):
         words = "".join(f"{axis}{argument(value)}" for axis, value in delta.items())
@@ -305,6 +307,7 @@ class Grbl(Controller):
             index = AXES.index(axis)
             goal = self.report()["machine"][index] + direction * distance
             for _ in range(4):
+                self.check_cancel()
                 report = self.report()
                 if report["state"] != "Idle":
                     self._fail(tr("Maschine nicht im Stillstand ({})").format(report['state']))
@@ -318,7 +321,12 @@ class Grbl(Controller):
                     try:
                         self._write(f"$J=G91 G21 {axis}{argument(direction * way)} F{argument(feed)}")
                         while True:
+                            cancelled = self.cancel.is_set() and not self.abort.is_set()
+                            if cancelled:
+                                self.cancel_jog_now()
                             report = self.report()
+                            if cancelled and report["state"] == "Idle":
+                                raise Cancelled()
                             if hit is None and (axis in report["pins"]) == pressed:
                                 hit = report["machine"]
                                 self.transport.write(JOG_CANCEL)
@@ -339,8 +347,44 @@ class Grbl(Controller):
             raise ValueError(tr("Endschalter {} liefert Störimpulse. Kabel verdrillen und 100 nF zwischen Signal "
                                 "und GND direkt am Shield.").format(axis))
 
+    def _leave_probe(self):
+        """End a running G38.2: feed hold, wait for standstill, soft reset. GRBL keeps the position when it
+        stands; a move that is only held would go on later. Then compare the position."""
+        transport, before = self.transport, None
+        deadline = time.monotonic() + 10
+        held = asked = 0.0
+        while before is None:
+            now = time.monotonic()
+            if self.abort.is_set() or now > deadline:
+                self._fail(tr("Anhalten wurde nicht bestätigt. Not-Aus prüfen, neu verbinden und neu nullen."))
+            if now - held >= 0.5:
+                transport.write(FEED_HOLD)
+                held = now
+            if now - asked >= 0.1:
+                transport.write(STATUS_QUERY)
+                asked = now
+            line = transport.readline(0.02)
+            if line and line.startswith("ALARM"):
+                self._fail(tr("GRBL meldet {} beim Antasten. Ursache beheben, dann neu verbinden.").format(line))
+            if line and line.startswith("<"):
+                report = parse_report(line, self.wco)
+                if report["state"] == "Idle" or (report["state"] == "Hold" and report["sub"] == 0):
+                    before = report["machine"]
+        LOG.info("TX Soft-Reset nach Stillstand")
+        transport.write(SOFT_RESET)
+        deadline = time.monotonic() + 3
+        while not GREETING.match(transport.readline(0.05) or ""):
+            if time.monotonic() > deadline:
+                self._fail(tr("Steuerung hat den Reset nicht bestätigt. Neu verbinden und neu nullen."))
+        while transport.readline(0.05) is not None:
+            pass
+        state, after = self.status()
+        if state != "Idle" or math.dist(before, after) > 0.02:
+            self._fail(tr("Position hat sich beim Abbrechen geändert. Neu nullen."))
+
     def _probe_line(self, line, deadline):
-        """Send one G38.2 line and wait for [PRB:...] and ok. STOPP (abort) ends the wait at once."""
+        """Send one G38.2 line and wait for [PRB:...] and ok. STOPP (abort) ends the wait at once,
+        "Anhalten" (cancel) stops the machine and keeps the session."""
         with self.lock:
             self._guard()
             LOG.info("TX %s", line)
@@ -348,7 +392,10 @@ class Grbl(Controller):
             try:
                 self.transport.write(line.encode("ascii") + b"\n")
                 while True:
-                    reply = self.transport.readline(0.2)
+                    if self.cancel.is_set() and not self.abort.is_set():
+                        self._leave_probe()
+                        raise Cancelled()
+                    reply = self.transport.readline(0.05)
                     if reply is None:
                         if self.abort.is_set():
                             raise LinkError(tr("Antasten abgebrochen (STOPP). Neu verbinden und neu nullen."))
@@ -375,7 +422,7 @@ class Grbl(Controller):
                         result = (vector(match.group(1)), match.group(2) == "1")
                     if reply == "ok":
                         break
-            except LinkError:
+            except (LinkError, Cancelled):
                 raise
             except Exception as error:
                 LOG.exception("GRBL-Sitzung gesperrt")
