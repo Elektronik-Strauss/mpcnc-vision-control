@@ -1,10 +1,13 @@
 name: Programme bauen
 
-# Ein Tag wie v0.21.1 baut die Programme und legt einen Release-Entwurf an.
+# Von Hand starten. Mit Haken bei "entwurf" entsteht ein Release-Entwurf, den man auf GitHub veröffentlicht.
 on:
-  push:
-    tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      entwurf:
+        description: Release-Entwurf anlegen
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -44,9 +47,6 @@ jobs:
       - name: Version
         run: |
           VERSION=$(python -c "import mpcnc_vision; print(mpcnc_vision.__version__)")
-          if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF_NAME" != "v$VERSION" ]]; then
-            echo "Tag $GITHUB_REF_NAME passt nicht zur Version $VERSION"; exit 1
-          fi
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
       - run: pyinstaller --noconfirm packaging/mpcnc-vision.spec
       - name: Fertiges Programm ohne Hardware durchlaufen lassen
@@ -89,12 +89,13 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: startsWith(github.ref, 'refs/tags/')
+    if: inputs.entwurf
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           path: dateien
@@ -103,6 +104,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          VERSION=$(sed -n 's/.*"\(.*\)".*/\1/p' mpcnc_vision/__init__.py)
           cd dateien
           sha256sum * > SHA256SUMS.txt
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --generate-notes --title "MPCNC Vision Control $GITHUB_REF_NAME" *
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "MPCNC Vision Control $VERSION" --notes-file ../docs/release.md *
