@@ -53,3 +53,16 @@ def test_slipped_run_is_thrown_away(nulling):
     dialog.plate = Run(skewed(carrier), "Kreuz A liegt am Ende 0.50 mm neben der ersten Messung")
     dialog.finish()
     assert dialog.result is None and dialog.plate is None and "0.50 mm" in dialog.message.text()
+
+
+def test_limit_for_the_stretch_is_a_setting(nulling):
+    window, carrier, dialog = nulling
+    points = [(x * 1.004, y) for x, y in np.asarray(carrier.references, float)[:3]]
+    carrier.residual_tol = 0.01                       # small demo plate: compare, do not just fit
+    dialog.plate = Run(points)
+    dialog.finish()
+    assert dialog.result is None and "Max. Abweichung beim Nullen" in dialog.message.text()
+    window.link_cfg["max_stretch"] = 0.5
+    dialog.plate = Run(points)
+    dialog.finish()
+    assert dialog.result.alignment.stretch[0] == pytest.approx(0.004, abs=1e-6)

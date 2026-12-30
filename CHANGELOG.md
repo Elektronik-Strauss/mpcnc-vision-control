@@ -1,5 +1,10 @@
 # Änderungen
 
+## 0.21.2
+
+- Der grüne Kreis bleibt beim Nullen und Kalibrieren auf dem Kreuz, auch während die Maschine fährt.
+- Neue Einstellung „Max. Abweichung beim Nullen“, bisher fest 0,3 %.
+
 ## 0.21.1
 
 Erste öffentliche Version mit fertigen Programmen.

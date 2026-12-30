@@ -117,7 +117,7 @@ DEFAULT_LINK = {"controller": "grbl", "port": "", "baud": 115200, "jog_feed": 60
                 "measurement_max_age": 900.0, "allow_real_writes": False,
                 "probe_travel": 30.0, "probe_feed": 100.0, "probe_slow_feed": 20.0, "probe_thickness": None,
                 "camera_feed": 400.0, "check_height": 5.0, "enter_hold": 0.5, "manual_spindle": True,
-                "beside_source": True, "surface_step": 20.0, "surface_height": 3.0, "surface_reach": 2.0, "rapid_xy": 2400.0, "rapid_z": 480.0,
+                "beside_source": True, "surface_step": 20.0, "surface_height": 3.0, "surface_reach": 2.0, "max_stretch": 0.3, "rapid_xy": 2400.0, "rapid_z": 480.0,
                 "switch_tolerance": 0.3, "switch_side_x": -1, "switch_side_y": -1}
 # key: (lowest, highest, name for messages)
 LINK_RANGES = {"jog_feed": (10, 3000, tr("Tempo Steuerkreuz")), "timeout": (.1, 10, tr("Antwortzeit")),
@@ -126,6 +126,7 @@ LINK_RANGES = {"jog_feed": (10, 3000, tr("Tempo Steuerkreuz")), "timeout": (.1, 
                "probe_slow_feed": (2, 60, tr("Antasttempo langsam")), "camera_feed": (20, 1500, tr("Kameratempo")),
                "check_height": (.5, 100, tr("Höhe beim Prüfen")), "enter_hold": (.1, 3, tr("Enter halten")),
                "surface_step": (5, 200, tr("Rasterabstand")), "surface_height": (.5, 30, tr("Fahrhöhe beim Abtasten")),
+               "max_stretch": (.1, 2, tr("Max. Abweichung beim Nullen")),
                "surface_reach": (.2, 20, tr("Größte Höhenabweichung")),
                "rapid_xy": (10, 20000, tr("Eilgang X/Y")), "rapid_z": (10, 5000, tr("Eilgang Z")),
                "switch_tolerance": (.05, 5, tr("Toleranz Endschalter"))}

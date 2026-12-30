@@ -166,6 +166,7 @@ class LiveImage(QWidget):
         self.marks = []        # (x, y, colour) in original image pixels, e.g. a found cross
         self.overlay = None    # program: array (n, 2, 2) of line pieces in original image pixels
         self.caption = ""      # short text in the top left corner
+        self.follow = None     # called with every new frame, so that marks move with the picture
         self.big_crosshair = False
         if LiveImage.views is None:
             LiveImage.views = weakref.WeakSet()
@@ -190,6 +191,8 @@ class LiveImage(QWidget):
         rgb = np.ascontiguousarray(rgb)
         dh, dw, _ = rgb.shape
         self.image = QImage(rgb.data, dw, dh, rgb.strides[0], QImage.Format.Format_RGB888).copy()
+        if self.follow is not None:
+            self.follow(bgr)
         self.update()
 
     def clear(self):

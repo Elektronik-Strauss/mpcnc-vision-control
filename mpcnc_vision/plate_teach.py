@@ -20,7 +20,7 @@ import cv2 as cv
 import numpy as np
 
 from .cross_calibration import approach, measure
-from .geometry import plate_alignment, project, signed_area, skew_alignment
+from .geometry import MAX_STRETCH, plate_alignment, project, signed_area, skew_alignment
 from .i18n import tr
 
 LOG = logging.getLogger(__name__)
@@ -370,10 +370,10 @@ def carry_origin(old_refs, old_origin, new_refs, tolerance=1.0):
     return [float(v) for v in rot @ np.asarray(old_origin, float) + shift], float(max(errors))
 
 
-def relative_measurement(carrier, points, measurement_type):
+def relative_measurement(carrier, points, measurement_type, max_stretch=MAX_STRETCH):
     """Alignment of the stored geometry to the crosses measured now. No absolute shift limit."""
     alignment = plate_alignment(carrier.references, points, carrier.origin, carrier.distance_tol,
-                                carrier.residual_tol, carrier.max_angle, None)
+                                carrier.residual_tol, carrier.max_angle, None, max_stretch)
     return measurement_type(alignment, carrier.id, "kreuze-relativ", uuid.uuid4().hex, time.monotonic())
 
 

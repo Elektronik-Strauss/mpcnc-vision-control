@@ -450,6 +450,10 @@ LINK_FIELDS = {
     "jog_feed": (tr("Tempo Steuerkreuz"), "", 0, " mm/min", ()),
     "camera_feed": (tr("Tempo bei Kamerafahrten"), tr("So schnell fährt die Maschine beim Nullen und Kalibrieren."),
                     0, " mm/min", ()),
+    "max_stretch": (tr("Max. Abweichung beim Nullen"),
+                    tr("So viel dürfen die Abstände der Kreuze vom Einlernen abweichen. 0,3 % sind 1 mm auf 330 mm. Die "
+                       "App gleicht es im Programm aus. Ein hoher Wert übersieht falsche Kreuze und Schrittverlust."),
+                    2, " %", ()),
     "probe_travel": (tr("Antastweg"), tr("So weit fährt Z beim Antasten höchstens nach unten."), 0, " mm", ("touch_plate",)),
     "probe_feed": (tr("Antasttempo"), "", 0, " mm/min", ("touch_plate",)),
     "probe_slow_feed": (tr("Antasttempo beim zweiten Mal"), "", 0, " mm/min", ("touch_plate",)),

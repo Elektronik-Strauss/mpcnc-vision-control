@@ -302,7 +302,7 @@ class Alignment:
 
 
 LABELS4 = "ABCD"
-MAX_STRETCH = 0.003     # 0,3 %: larger means wrong plate, wrong cross or a damaged plate
+MAX_STRETCH = 0.003     # 0,3 %, setting max_stretch: larger means wrong plate, wrong cross or a damaged plate
 MAX_SKEW = 0.3          # degrees
 SKEW_FROM = 0.1         # mm: three crosses that fit better than this are only turned and shifted
 MAX_SKEW_3 = 0.8        # degrees, machine skew with three crosses (0.57° seen on a real MPCNC)
@@ -414,7 +414,7 @@ def affine_alignment(taught, measured, origin, distance_tol, residual_tol, max_a
     skew = float(np.degrees(np.arccos(np.clip(ex @ ey / np.linalg.norm(ex) / np.linalg.norm(ey), -1, 1))) - 90)
     if max(abs(v) for v in stretch) > max_stretch:
         raise ValueError(tr("Platte wirkt um {:+.2f} % gestreckt, erlaubt sind {:g} %. Richtige Platte und "
-                            "richtiges Kreuz D? Kreuze neu einlernen.").format(
+                            "richtiges Kreuz D? Die Grenze steht unter „Einstellungen“, „Max. Abweichung beim Nullen“.").format(
                             max(stretch, key=abs) * 100, max_stretch * 100))
     if abs(skew) > max_skew:
         raise ValueError(tr("Platte wirkt um {:+.2f}° schief, erlaubt sind {:g}°. Richtiges Kreuz D? Kreuze neu "
@@ -456,7 +456,8 @@ def skew_alignment(taught, measured, origin, max_angle, max_shift, max_stretch=M
         axis = "A–C (X)" if abs(stretch[0]) >= abs(stretch[1]) else "A–B (Y)"
         raise ValueError(tr("Referenzabstände außerhalb der Toleranz: {} ist {:+.2f} % länger oder kürzer als beim "
                             "Einlernen, erlaubt sind {:g} %. Das ist keine Schiefe, sondern falsches Kreuz, "
-                            "falsche Platte oder Schrittverlust").format(
+                            "falsche Platte oder Schrittverlust. Die Grenze steht unter „Einstellungen“, „Max. Abweichung "
+                            "beim Nullen“").format(
                             axis, max(stretch, key=abs) * 100, max_stretch * 100))
     if abs(skew) > max_skew:
         raise ValueError(tr("Referenzabstände außerhalb der Toleranz: X und Y stehen {:+.2f}° anders zueinander "
@@ -468,13 +469,15 @@ def skew_alignment(taught, measured, origin, max_angle, max_shift, max_stretch=M
                      rigid_residual=float(np.max(rigid_errors)), crosses=3)
 
 
-def plate_alignment(taught, measured, origin, distance_tol, residual_tol, max_angle, max_shift):
+def plate_alignment(taught, measured, origin, distance_tol, residual_tol, max_angle, max_shift,
+                    max_stretch=MAX_STRETCH):
     """Four crosses: affine with cross check. Three: rigid if they fit, else skew."""
     if len(taught) == 4:
-        return affine_alignment(taught, measured, origin, distance_tol, residual_tol, max_angle, max_shift)
+        return affine_alignment(taught, measured, origin, distance_tol, residual_tol, max_angle, max_shift,
+                                max_stretch)
     checked = _check_set(taught, measured)
     if float(np.max(_rigid_fit(*checked)[3])) > min(SKEW_FROM, residual_tol):
-        return skew_alignment(taught, measured, origin, max_angle, max_shift)
+        return skew_alignment(taught, measured, origin, max_angle, max_shift, max_stretch)
     return rigid_alignment(taught, measured, origin, distance_tol, residual_tol, max_angle, max_shift)
 
 

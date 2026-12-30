@@ -59,6 +59,7 @@ class CameraWindow(QDialog):
         self.pending = False
         self.armed_once = False
         self.detect_tick = 0
+        self.spot = None         # found cross in the shown picture
         root = QHBoxLayout(self)
         left = QVBoxLayout()
         root.addLayout(left, 2)
@@ -90,6 +91,7 @@ class CameraWindow(QDialog):
         self.jog = JogPanel(window, compact=True)
         right.addWidget(self.jog)
         self.live.clicked.connect(self.on_click)
+        self.live.follow = self.follow
         self.click = None
         window.live_views.add(self.live)
         self.timer = QTimer(self)
@@ -156,7 +158,7 @@ class CameraWindow(QDialog):
             if widget is not None:
                 widget.setEnabled(not busy)
         self.detect_tick += 1
-        if self.detect_tick % 3 == 0 and not busy:
+        if self.detect_tick % 3 == 0:
             self.detect()
 
     def on_click(self, u, v):
@@ -169,27 +171,44 @@ class CameraWindow(QDialog):
         self.say(tr("Klickpunkt gesetzt."), "info")
 
     def detect(self):
-        """Mark a cross in the live image so the operator sees whether the camera finds it."""
+        """Mark a cross in the live image so the operator sees whether the camera finds it. Searches the whole
+        picture now and then; in between ``follow`` keeps the mark on the cross."""
         frame = getattr(self.window, "shown_frame", None)
         if frame is None:
+            self.spot = None
             self.live.marks, self.live.caption = [], tr("Kein Kamerabild")
             return
-        factor = 2 if frame.shape[1] > 1000 else 1  # half size is enough for the hint and keeps the UI fluid
-        small = frame if factor == 1 else cv.resize(frame, (frame.shape[1] // 2, frame.shape[0] // 2),
-                                                    interpolation=cv.INTER_AREA)
-        hit = find_cross(small)
+        self.mark(frame, find_cross(self.half(frame)))
+        self.live.update()
+
+    def follow(self, frame):
+        """Every new picture: look for the cross close to its last place. A mark never stays behind."""
+        if self.spot is None:
+            return
+        small = self.half(frame)
+        near = np.asarray(self.spot) * small.shape[1] / frame.shape[1]
+        self.mark(frame, find_cross(small, near=near, search=0.5))
+
+    @staticmethod
+    def half(frame):        # half size is enough for the hint and keeps the UI fluid
+        if frame.shape[1] <= 1000:
+            return frame
+        return cv.resize(frame, (frame.shape[1] // 2, frame.shape[0] // 2), interpolation=cv.INTER_AREA)
+
+    def mark(self, frame, hit):
         if hit is None:
+            self.spot = None
             self.live.marks = []
             self.live.caption = tr("Kein Kreuz erkannt")
         else:
-            u, v = hit.center[0] * factor, hit.center[1] * factor
+            factor = 2 if frame.shape[1] > 1000 else 1
+            u, v = self.spot = hit.center[0] * factor, hit.center[1] * factor
             self.live.marks = [(u, v, "#3ee05a")]
             off = np.hypot(u - (frame.shape[1] - 1) / 2, v - (frame.shape[0] - 1) / 2)
             self.live.caption = (tr("Kreuz erkannt ✓") if off < 0.25 * min(frame.shape[:2])
                                  else tr("Kreuz erkannt · näher zur Mitte fahren"))
         if self.click is not None:
             self.live.marks = self.live.marks + [(self.click[0], self.click[1], "#3a8dff")]
-        self.live.update()
 
     def closeEvent(self, event):
         self.timer.stop()
@@ -354,7 +373,8 @@ class PlateWindow(CameraWindow):
         self.window.remember_camera(self.plate)
         if self.mode == "null":
             try:
-                self.result = relative_measurement(self.carrier, points, Measurement)
+                self.result = relative_measurement(self.carrier, points, Measurement,
+                                                   self.window.link_cfg["max_stretch"] / 100)
             except ValueError as error:
                 text = str(error)
                 LOG.warning("Platte nullen abgelehnt: %s · %s", text, deviations)

@@ -1,6 +1,11 @@
 """English texts. Key: the German text exactly as in the source, with the same placeholders."""
 
 TEXTS = {
+    "Max. Abweichung beim Nullen": "Max. deviation when zeroing",
+    "So viel dürfen die Abstände der Kreuze vom Einlernen abweichen. 0,3 % sind 1 mm auf 330 mm. Die App "
+    "gleicht es im Programm aus. Ein hoher Wert übersieht falsche Kreuze und Schrittverlust.":
+        "How much the distances of the crosses may differ from teaching. 0.3 % is 1 mm over 330 mm. The app "
+        "corrects the program for it. A high value misses wrong crosses and lost steps.",
     "Ordner für Einstellungen und Platten": "Folder for settings and plates",
     "Ausprobieren ohne Hardware: Kamera und Maschine simuliert":
         "Try it without hardware: camera and machine simulated",
@@ -459,19 +464,11 @@ TEXTS = {
         "The distortion correction needs four crosses A, B, C, D",
     "Referenzabstände außerhalb der Toleranz ({:.3f} mm, {}–{})":
         "Reference distances outside the tolerance ({:.3f} mm, {}–{})",
-    "Platte wirkt um {:+.2f} % gestreckt, erlaubt sind {:g} %. Richtige Platte und richtiges Kreuz D? Kreuze "
-    "neu einlernen.":
-        "The plate seems stretched by {:+.2f} %, {:g} % allowed. Right plate and right cross D? Teach the "
-        "crosses again.",
     "Platte wirkt um {:+.2f}° schief, erlaubt sind {:g}°. Richtiges Kreuz D? Kreuze neu einlernen oder "
     "Maschine auf Rechtwinkligkeit prüfen.":
         "The plate seems skewed by {:+.2f}°, {:g}° allowed. Right cross D? Teach the crosses again or check "
         "the machine for squareness.",
     "Ausgleich der Schiefe braucht genau A, B und C": "Correcting the skew needs exactly A, B and C",
-    "Referenzabstände außerhalb der Toleranz: {} ist {:+.2f} % länger oder kürzer als beim Einlernen, erlaubt "
-    "sind {:g} %. Das ist keine Schiefe, sondern falsches Kreuz, falsche Platte oder Schrittverlust":
-        "Reference distances outside the tolerance: {} is {:+.2f} % longer or shorter than when taught, {:g} % "
-        "allowed. That is not skew but a wrong cross, a wrong plate or lost steps",
     "Referenzabstände außerhalb der Toleranz: X und Y stehen {:+.2f}° anders zueinander als beim Einlernen, "
     "ausgeglichen werden höchstens {:g}°. Maschine neu rechtwinklig stellen":
         "Reference distances outside the tolerance: X and Y are {:+.2f}° different to each other than when "
@@ -1549,4 +1546,14 @@ TEXTS = {
     "Ebene": "Plane",
     "Raster": "Grid",
     "Gilt ab dem nächsten Start.": "Counts from the next start.",
+    "Platte wirkt um {:+.2f} % gestreckt, erlaubt sind {:g} %. Richtige Platte und richtiges Kreuz D? Die "
+    "Grenze steht unter „Einstellungen“, „Max. Abweichung beim Nullen“.":
+        "The plate seems stretched by {:+.2f} %, {:g} % allowed. Right plate and right cross D? The limit is "
+        "under “Settings”, “Max. deviation when zeroing”.",
+    "Referenzabstände außerhalb der Toleranz: {} ist {:+.2f} % länger oder kürzer als beim Einlernen, erlaubt "
+    "sind {:g} %. Das ist keine Schiefe, sondern falsches Kreuz, falsche Platte oder Schrittverlust. Die "
+    "Grenze steht unter „Einstellungen“, „Max. Abweichung beim Nullen“":
+        "Reference distances outside the tolerance: {} is {:+.2f} % longer or shorter than when taught, {:g} % "
+        "allowed. That is not skew but a wrong cross, a wrong plate or lost steps. The limit is under "
+        "“Settings”, “Max. deviation when zeroing”",
 }
