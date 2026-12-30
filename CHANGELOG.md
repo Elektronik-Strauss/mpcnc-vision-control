@@ -1,5 +1,11 @@
 # Änderungen
 
+## 0.21.1
+
+Erste öffentliche Version mit fertigen Programmen.
+
+- Läuft auch mit Python 3.11 und 3.12.
+
 ## 0.21.0
 
 - **Werkzeugwechsel:** Die App fräst alles mit einem Fräser, hält bei M6 an und macht nach dem Nullen von Z weiter.

@@ -1,6 +1,6 @@
 name: Programme bauen
 
-# Ein Tag wie v0.21.0 baut die Programme und legt einen Release-Entwurf an.
+# Ein Tag wie v0.21.1 baut die Programme und legt einen Release-Entwurf an.
 on:
   push:
     tags: ["v*"]
