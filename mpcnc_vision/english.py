@@ -76,8 +76,6 @@ TEXTS = {
     "Abgebrochen. Rechts neu verbinden und freigeben, dann von vorn.":
         "Cancelled. Reconnect and unlock on the right, then start again.",
     "Kein Kamerabild": "No camera picture",
-    "Kreuz erkannt ✓": "Cross found ✓",
-    "Kreuz erkannt · näher zur Mitte fahren": "Cross found · move closer to the centre",
     "unten links": "bottom left",
     "oben links": "top left",
     "unten rechts": "bottom right",
@@ -678,8 +676,6 @@ TEXTS = {
         "Fewer pictures per second, above all while a program runs. Measurements stay just as accurate.",
     "Ändert nur die Anzeige und wirkt sofort.": "Only changes the display, at once.",
     "Kameras zur Auswahl": "Cameras to choose from",
-    "Gespeichert.": "Saved.",
-    "Kamera gespeichert": "Camera saved",
     "Keine Platte gewählt": "No plate selected",
     "Mit Kamera einlernen": "Teach with camera",
     "Nullpunkt hier": "Zero here",
@@ -1098,8 +1094,6 @@ TEXTS = {
     "Breite in mm": "Width in mm",
     "Höhe in mm": "Height in mm",
     "Markergröße in mm": "Marker size in mm",
-    "Je weiter die Kamera weg ist, desto größer. 25 mm passt meistens.":
-        "The further away the camera, the larger. 25 mm usually fits.",
     "Etikett speichern": "Save label",
     "Etikett-{}.pdf": "Label-{}.pdf",
     "Etikett gespeichert und Platte „{}“ angelegt. Mit 100 % drucken.":
@@ -1556,4 +1550,48 @@ TEXTS = {
         "Reference distances outside the tolerance: {} is {:+.2f} % longer or shorter than when taught, {:g} % "
         "allowed. That is not skew but a wrong cross, a wrong plate or lost steps. The limit is under "
         "“Settings”, “Max. deviation when zeroing”",
+    "Änderung übernommen": "Change saved",
+    "Markierung": "Mark",
+    "eigene Markierung": "own mark",
+    "gedruckte Kreuze": "printed crosses",
+    "Anlernen": "Teach",
+    "Woran die Kamera Platten erkennt: gedruckte Kreuze oder eine eigene Markierung, die du ihr einmal zeigst.":
+        "What the camera finds plates by: printed crosses or a mark of your own that you show it once.",
+    "16 mm ist so groß wie ein Kreuz. Erkennt die Kamera den Code nicht, größer drucken.":
+        "16 mm is as large as a cross. If the camera cannot read the code, print it larger.",
+    "angelernte Markierung nicht gefunden": "taught mark not found",
+    "Die Markierung liegt zu nah am Bildrand. Kamera näher darüber fahren.":
+        "The mark is too close to the edge of the picture. Move the camera closer above it.",
+    "Die Markierung ist im Bild zu klein. Näher heranfahren oder eine größere nehmen.":
+        "The mark is too small in the picture. Move closer or use a larger one.",
+    "Hier ist zu wenig zu erkennen. Die Markierung braucht deutliche helle und dunkle Stellen.":
+        "There is too little to see here. The mark needs clearly bright and dark areas.",
+    "Die Markierung ist nicht eindeutig. Sie darf nicht nur aus einer Linie oder einem gleichmäßigen Muster "
+    "bestehen.":
+        "The mark is ambiguous. It must not be just a line or an even pattern.",
+    "Markierung nicht erkannt": "Mark not found",
+    "Markierung erkannt": "Mark found",
+    "Kreuz erkannt": "Cross found",
+    " · näher zur Mitte fahren": " · move closer to the centre",
+    "Eigene Markierung anlernen": "Teach your own mark",
+    "Größe des Kreises": "Size of the circle",
+    "Kamera auf Arbeitshöhe über die Markierung fahren. Dann ihre Mitte im Bild anklicken und den Kreis so "
+    "groß stellen, dass sie knapp hineinpasst.":
+        "Move the camera above the mark at working height. Then click its centre in the picture and set the "
+        "circle so that the mark just fits in.",
+    "Gut geeignet sind Kreuze, Kreise und Zielscheiben mit deutlichem Kontrast. Danach gilt nur noch diese "
+    "Markierung: Platten damit neu einlernen.":
+        "Crosses, circles and targets with clear contrast work well. Only this mark counts afterwards: teach "
+        "plates again with it.",
+    "Übernehmen": "Apply",
+    "Wieder gedruckte Kreuze": "Back to printed crosses",
+    "Erst die Mitte der Markierung im Bild anklicken.": "Click the centre of the mark in the picture first.",
+    "Die App findet diese Markierung nicht sicher wieder. Größe ändern oder eine andere nehmen.":
+        "The app does not find this mark again reliably. Change the size or use another one.",
+    "Zur Kontrolle hin und her fahren: Der grüne Kreis muss auf der Markierung bleiben.":
+        "Move back and forth to check: the green circle must stay on the mark.",
+    "Angelernt. Die Mitte ist genau bestimmt.": "Taught. The centre is determined exactly.",
+    "Angelernt. Die Form ist nicht symmetrisch, deshalb gilt genau der Punkt, den du angeklickt hast.":
+        "Taught. The shape is not symmetric, so exactly the point you clicked counts.",
+    "Noch einmal": "Again",
 }

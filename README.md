@@ -45,6 +45,7 @@ Fertige Programme liegen unter [Releases](../../releases). Du brauchst nur die e
 |---|---|---|
 | Windows 10/11, 64 Bit | `…-Windows-Setup.exe` | Herunterladen, starten, Sprache wählen. |
 | Linux (ab Ubuntu 22.04) | `…-Linux-x86_64.tar.gz` | Entpacken, `MPCNC-Vision-Control` starten. USB-Zugriff: `sudo usermod -aG dialout $USER`, dann neu anmelden. |
+| Raspberry Pi 4 oder 5, Raspberry Pi OS „Trixie“ 64 Bit | `…-RaspberryPi-Linux-ARM64.tar.gz` | Wie Linux. Neu und **auf einem echten Raspberry noch nicht getestet**. |
 | macOS ab 15 | `…-macOS-….zip` | Beim ersten Mal: Systemeinstellungen, Datenschutz & Sicherheit, Dennoch öffnen. |
 
 **Windows warnt: „Der Computer wurde durch Windows geschützt“.** Klicke auf „Weitere Informationen“, dann auf „Trotzdem
@@ -67,6 +68,18 @@ Grafikkarte. Am meisten rechnet er am Kamerabild. Wenn es ruckelt: unter **Einst
 Rechner“ einschalten und eine kleinere Auflösung wählen. Auf einem wirklich alten Rechner ist das noch nicht
 ausprobiert.
 
+### Welcher Raspberry Pi reicht?
+
+Eine Schätzung, noch nicht auf einem echten Raspberry gemessen:
+
+| Modell | Einschätzung |
+|---|---|
+| Pi 5 mit 4 GB oder mehr | Empfehlung |
+| Pi 4 mit 4 GB | sollte reichen, mit „Sparmodus für langsame Rechner“ und 1280 × 720 |
+| Pi 3, Zero und ältere | nicht empfohlen, zu langsam und zu wenig Arbeitsspeicher |
+
+Du brauchst das 64-Bit-System „Trixie“ (seit Oktober 2025), auf älteren startet das fertige Programm nicht.
+
 ## Loslegen
 
 Du brauchst eine USB-Kamera fest am Werkzeugkopf und eine Steuerung.
@@ -88,6 +101,8 @@ Mit 100 % drucken, nicht „An Seite anpassen“, und das Kontrollmaß nachmesse
 - [Schachbrett](docs/vorlagen/de/Schachbrett-A4.pdf) für die Linse, nur bei sichtbar verzerrtem Bild
 
 QR-Etiketten druckt die App selbst, weil jede Platte ihre eigene Nummer bekommt.
+
+Andere Kreuze, Kreise oder Zielscheiben gehen auch: unter **Kalibrieren**, „Markierung“, einmal anlernen.
 
 ### Welche Fräsdateien gehen?
 

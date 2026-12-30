@@ -27,13 +27,13 @@ class WorkpieceSheetDialog(QDialog):
         self.name.setPlaceholderText(tr("optional, z. B. Frontplatte"))
         self.width = self.spin(60, 174, sheet.get("width", 150))
         self.height = self.spin(60, 215, sheet.get("height", 110))
-        self.code = self.spin(15, 50, sheet.get("code_mm", 25))
+        self.code = self.spin(10, 50, sheet.get("code_mm", 16))
         form.addRow(tr("Nummer"), self.number)
         form.addRow("Name", self.name)
         form.addRow(tr("Breite in mm"), self.width)
         form.addRow(tr("Höhe in mm"), self.height)
         form.addRow(tr("Markergröße in mm"), self.code)
-        self.code.setToolTip(tr("Je weiter die Kamera weg ist, desto größer. 25 mm passt meistens."))
+        self.code.setToolTip(tr("16 mm ist so groß wie ein Kreuz. Erkennt die Kamera den Code nicht, größer drucken."))
         layout.addWidget(button(tr("PDF speichern"), lambda: window.guard(self.create)))
         self.carrier = carrier
 
@@ -69,5 +69,5 @@ class WorkpieceSheetDialog(QDialog):
                     origin=[0.0, 0.0], calibration_tag="", sheet=sheet, precision=True)
         self.window.save_carrier(Carrier(**base), existing.id if existing else None)
         self.window.refresh_carriers(number)
-        self.window.status(tr("Etikett gespeichert und Platte „{}“ angelegt. Mit 100 % drucken.").format(name))
+        self.window.saved(tr("Etikett gespeichert und Platte „{}“ angelegt. Mit 100 % drucken.").format(name))
         self.accept()

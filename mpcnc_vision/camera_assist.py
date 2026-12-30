@@ -9,14 +9,14 @@ import logging
 
 import cv2 as cv
 import numpy as np
-from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QComboBox, QDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtWidgets import QComboBox, QDialog, QHBoxLayout, QLabel, QPushButton, QSlider, QVBoxLayout
 
+from . import marks
 from .i18n import tr
 from .plate_teach import (LABELS, LABELS_D, CentreCalibration, NeedClick, NotFound, PlateRun, carry_origin,
                           plate_pose, relative_measurement, taught_geometry)
 from .store import Carrier
-from .vision import find_cross
 from .widgets import JogPanel, LiveImage, note
 from .workflow import Measurement, inspect_burst
 
@@ -178,7 +178,7 @@ class CameraWindow(QDialog):
             self.spot = None
             self.live.marks, self.live.caption = [], tr("Kein Kamerabild")
             return
-        self.mark(frame, find_cross(self.half(frame)))
+        self.mark(frame, marks.find_mark(self.half(frame)))
         self.live.update()
 
     def follow(self, frame):
@@ -187,7 +187,7 @@ class CameraWindow(QDialog):
             return
         small = self.half(frame)
         near = np.asarray(self.spot) * small.shape[1] / frame.shape[1]
-        self.mark(frame, find_cross(small, near=near, search=0.5))
+        self.mark(frame, marks.find_mark(small, near=near, search=0.5))
 
     @staticmethod
     def half(frame):        # half size is enough for the hint and keeps the UI fluid
@@ -199,14 +199,15 @@ class CameraWindow(QDialog):
         if hit is None:
             self.spot = None
             self.live.marks = []
-            self.live.caption = tr("Kein Kreuz erkannt")
+            self.live.caption = tr("Markierung nicht erkannt") if marks.current else tr("Kein Kreuz erkannt")
         else:
             factor = 2 if frame.shape[1] > 1000 else 1
             u, v = self.spot = hit.center[0] * factor, hit.center[1] * factor
             self.live.marks = [(u, v, "#3ee05a")]
             off = np.hypot(u - (frame.shape[1] - 1) / 2, v - (frame.shape[0] - 1) / 2)
-            self.live.caption = (tr("Kreuz erkannt ✓") if off < 0.25 * min(frame.shape[:2])
-                                 else tr("Kreuz erkannt · näher zur Mitte fahren"))
+            found = tr("Markierung erkannt") if marks.current else tr("Kreuz erkannt")
+            self.live.caption = found + (" ✓" if off < 0.25 * min(frame.shape[:2])
+                                         else tr(" · näher zur Mitte fahren"))
         if self.click is not None:
             self.live.marks = self.live.marks + [(self.click[0], self.click[1], "#3a8dff")]
 
@@ -449,7 +450,7 @@ class PlateWindow(CameraWindow):
                                                      "calibration_tag": CAMERA_TAG}))
         self.window.save_carrier(updated, self.carrier.id)
         self.window.set_plate_pose(updated.id, np.eye(2), np.zeros(2))
-        self.window.status(tr("Platte {} eingelernt.").format(updated.name))
+        self.window.saved(tr("Platte {} eingelernt.").format(updated.name))
         self.close()
 
     def photograph(self):
@@ -603,3 +604,68 @@ class SpindleWindow(CameraWindow):
             note_click += tr(" · zwei Höhen")
         self.done_text = (tr("✓ Kamera eingelernt · Kontrolle {:.3f} mm · Wiederholung {:.3f} mm{}").format(
                              value['control_mm'], value['repeat_mm'], note_click))
+
+
+class MarkWindow(CameraWindow):
+    """Shows the app another mark than the printed cross: click it, set its size, done."""
+
+    def __init__(self, window):
+        super().__init__(window, tr("Eigene Markierung anlernen"))
+        self.steps.addWidget(note(tr("Größe des Kreises")))
+        self.size = QSlider(Qt.Orientation.Horizontal)
+        self.size.setRange(3, 60)       # percent of half the picture height
+        self.size.setValue(20)
+        self.size.valueChanged.connect(self.draw_ring)
+        self.steps.addWidget(self.size)
+        self.start()
+
+    def start(self):
+        self.click = self.live.ring = None
+        self.instruction.setText(tr("Kamera auf Arbeitshöhe über die Markierung fahren. Dann ihre Mitte im Bild "
+                                    "anklicken und den Kreis so groß stellen, dass sie knapp hineinpasst."))
+        self.say(tr("Gut geeignet sind Kreuze, Kreise und Zielscheiben mit deutlichem Kontrast. Danach gilt nur noch "
+                    "diese Markierung: Platten damit neu einlernen."))
+        items = [(tr("Übernehmen"), self.take, True)]
+        if marks.current:
+            items.append((tr("Wieder gedruckte Kreuze"), self.back, False))
+        self.set_buttons(items)
+        self.live.update()
+
+    def radius(self):
+        return self.size.value() / 100 * self.live.source[1] / 2 if self.live.source else 0
+
+    def clicked(self):
+        self.draw_ring()
+
+    def draw_ring(self, *_):
+        if self.click is not None:
+            self.live.ring = (*self.click, self.radius())
+            self.live.update()
+
+    def take(self):
+        frame = getattr(self.window, "shown_frame", None)
+        if frame is None:
+            raise ValueError(tr("Kein aktuelles Kamerabild vorhanden"))
+        if self.click is None:
+            self.say(tr("Erst die Mitte der Markierung im Bild anklicken."), "error")
+            return
+        try:
+            mark, exact = marks.learn(frame, self.click, self.radius())
+        except ValueError as error:
+            self.say(str(error), "error")
+            return
+        if mark.find(frame, near=self.click, search=.5) is None:
+            self.say(tr("Die App findet diese Markierung nicht sicher wieder. Größe ändern oder eine andere nehmen."),
+                     "error")
+            return
+        self.window.set_mark(mark)
+        self.click = self.live.ring = None
+        self.instruction.setText(tr("Zur Kontrolle hin und her fahren: Der grüne Kreis muss auf der Markierung bleiben."))
+        self.say(tr("Angelernt. Die Mitte ist genau bestimmt.") if exact else
+                 tr("Angelernt. Die Form ist nicht symmetrisch, deshalb gilt genau der Punkt, den du angeklickt hast."),
+                 "ok")
+        self.set_buttons([(tr("Fertig"), self.close, True), (tr("Noch einmal"), self.start, False)])
+
+    def back(self):
+        self.window.set_mark(None)
+        self.close()

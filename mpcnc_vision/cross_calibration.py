@@ -15,7 +15,8 @@ import numpy as np
 from .camera import write_image
 from .geometry import fit_plane
 from .i18n import tr
-from .vision import aggregate, find_cross
+from .marks import find_mark
+from .vision import aggregate
 
 LOG = logging.getLogger(__name__)
 
@@ -84,7 +85,7 @@ def measure(camera, controller, near, *, search=0.35, attempts=3, folder=None, w
         hits, reports = [], []
         for image, focus in raw:
             report = {}
-            hit = find_cross(image, near=near, search=search, report=report) if focus >= cfg["min_focus"] else None
+            hit = find_mark(image, near=near, search=search, report=report) if focus >= cfg["min_focus"] else None
             if focus < cfg["min_focus"]:
                 report["reason"] = "unscharf"
             reports.append(report)

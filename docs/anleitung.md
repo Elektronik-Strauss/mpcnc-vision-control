@@ -1,5 +1,7 @@
 # Anleitung
 
+[English](manual.en.md)
+
 ## 1. Kamera
 
 - USB-Kamera fest am Werkzeugkopf befestigen, Blick senkrecht nach unten. Der Drehwinkel ist egal.
@@ -18,6 +20,16 @@
 **Linse** ist nur nötig, wenn das Bild sichtbar verzerrt ist. Danach „Kamera zur Spindel“ wiederholen.
 
 Neu kalibrieren, wenn Kamera, Halter, Fokus oder Auflösung geändert wurden.
+
+**Markierung:** Statt der gedruckten Kreuze kannst du eine eigene Markierung nehmen, zum Beispiel ein anderes Kreuz, einen
+Kreis oder eine Zielscheibe.
+
+1. Auf Arbeitshöhe über die Markierung fahren, „Anlernen“.
+2. Ihre Mitte im Bild anklicken, den Kreis knapp um die Markierung stellen, „Übernehmen“.
+3. Hin und her fahren: Der grüne Kreis muss auf ihr bleiben.
+
+Danach gilt nur noch diese Markierung, Platten damit neu einlernen. Immer auf derselben Höhe arbeiten. Zurück geht es mit
+„Wieder gedruckte Kreuze“.
 
 ## 3. Platte einlernen (einmal je Platte)
 

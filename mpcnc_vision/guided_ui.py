@@ -112,7 +112,7 @@ class IntrinsicsDialog(QDialog):
         path, _ = QFileDialog.getSaveFileName(self, tr("Schachbrett speichern"), tr("Schachbrett.png"), "PNG (*.png)")
         if path:
             chessboard_png(path, *self.pattern(), self.square.value())
-            self.window.status(tr("Schachbrett gespeichert. Mit 100 % drucken und ein Quadrat nachmessen."))
+            self.window.saved(tr("Schachbrett gespeichert. Mit 100 % drucken und ein Quadrat nachmessen."))
 
     def capture(self):
         camera = self.window.camera
@@ -296,7 +296,7 @@ class GuidedPlaneDialog(QDialog):
             if not ok:
                 raise ValueError(tr("PNG konnte nicht erzeugt werden"))
             data.tofile(path)
-            self.window.status(tr("Marker gespeichert. 30 bis 40 mm breit drucken."))
+            self.window.saved(tr("Marker gespeichert. 30 bis 40 mm breit drucken."))
 
     def reset(self):
         if self.window.ask(tr("Neu beginnen"), tr("Alle erfassten Punkte dieser Kalibrierung verwerfen?")):

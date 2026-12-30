@@ -45,6 +45,7 @@ Ready-made programs are under [Releases](../../releases). You only need the one 
 |---|---|---|
 | Windows 10/11, 64 bit | `…-Windows-Setup.exe` | Download, start, choose the language. |
 | Linux (Ubuntu 22.04 or later) | `…-Linux-x86_64.tar.gz` | Unpack, start `MPCNC-Vision-Control`. USB access: `sudo usermod -aG dialout $USER`, then log in again. |
+| Raspberry Pi 4 or 5, Raspberry Pi OS “Trixie” 64 bit | `…-RaspberryPi-Linux-ARM64.tar.gz` | Same as Linux. New and **not yet tested on a real Raspberry**. |
 | macOS 15 or later | `…-macOS-….zip` | First time: System Settings, Privacy & Security, Open Anyway. |
 
 **Windows warns “Windows protected your PC”.** Click “More info”, then “Run anyway”. The warning appears for every new
@@ -64,6 +65,10 @@ mpcnc-vision
 card. If it stutters, switch on “Power saving for slow computers” under **Settings** and choose a lower resolution. This
 has not been tried on a really old computer yet.
 
+**Which Raspberry Pi?** An estimate, not yet measured on a real one: a Pi 5 with 4 GB or more is recommended. A Pi 4 with
+4 GB should do with “Power saving for slow computers” and 1280 × 720. A Pi 3, Zero or older is too slow. You need the
+64-bit system “Trixie” (since October 2025), the ready-made program does not start on older ones.
+
 ## Getting started
 
 You need a USB camera fixed to the tool head and a controller.
@@ -74,7 +79,7 @@ You need a USB camera fixed to the tool head and a controller.
    choose the program.
 4. **Mill:** zero the plate, probe Z, align the program, start.
 
-The detailed [manual](docs/anleitung.md) is in German for now.
+Details: [Manual](docs/manual.en.md)
 
 ![Sender page with the preview on the photo of the plate](docs/bilder/sender-en.png)
 
@@ -86,6 +91,8 @@ Print at 100 %, not “fit to page”, and measure the scale bar.
 - [Chessboard](docs/vorlagen/en/Chessboard-A4.pdf) for the lens, only if the image is visibly distorted
 
 The app prints QR labels itself, because every plate gets its own number.
+
+Other crosses, circles or targets work too: teach them once under **Calibrate**, “Mark”.
 
 ### Which files can it mill?
 

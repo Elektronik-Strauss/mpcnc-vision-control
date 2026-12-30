@@ -165,6 +165,7 @@ class LiveImage(QWidget):
         self.target = QRectF()
         self.marks = []        # (x, y, colour) in original image pixels, e.g. a found cross
         self.overlay = None    # program: array (n, 2, 2) of line pieces in original image pixels
+        self.ring = None       # (x, y, radius) in original image pixels, drawn to size
         self.caption = ""      # short text in the top left corner
         self.follow = None     # called with every new frame, so that marks move with the picture
         self.big_crosshair = False
@@ -229,6 +230,12 @@ class LiveImage(QWidget):
             painter.setPen(QPen(QColor(colour), 3))
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.drawEllipse(point, 16, 16)
+        if self.ring and self.source is not None:
+            u, v = to_display(*self.ring[:2], *self.source, self.rotation, self.mirror)
+            painter.setPen(QPen(QColor("#ffb000"), 2))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawEllipse(QPointF(self.target.left() + u*scale, self.target.top() + v*scale),
+                                self.ring[2]*scale, self.ring[2]*scale)
         if self.caption:
             painter.setPen(QColor("#ffffff"))
             painter.fillRect(QRectF(self.target.left(), self.target.top(), self.target.width(), 26), QColor(0, 0, 0, 150))
@@ -253,6 +260,31 @@ class LiveImage(QWidget):
             v = (point.y()-self.target.top()) * self.image.height()/self.target.height()
             x, y = from_display(u, v, *self.source, self.rotation, self.mirror)
             self.clicked.emit(x, y)
+
+
+class Toast(QLabel):
+    """Short confirmation at the lower edge of a window. Vanishes by itself and lets clicks through."""
+    TIME = 2500
+
+    def __init__(self, parent, text):
+        super().__init__("✓ " + text, parent)
+        for old in parent.findChildren(Toast, options=Qt.FindChildOption.FindDirectChildrenOnly):
+            if old is not self:
+                old.hide()
+                old.deleteLater()
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.setStyleSheet("background: #1d6b4f; color: white; border-radius: 8px; padding: 10px 18px; "
+                           "font-size: 15px; font-weight: 600;")
+        self.ensurePolished()
+        widest = max(200, parent.rect().width() - 40)
+        self.setWordWrap(self.sizeHint().width() > widest)
+        self.setMaximumWidth(widest)
+        self.adjustSize()
+        area = parent.rect()
+        self.move((area.width() - self.width()) // 2, max(0, area.height() - self.height() - 48))
+        self.show()
+        self.raise_()
+        QTimer.singleShot(self.TIME, self, self.deleteLater)
 
 
 class HeightMap(QWidget):

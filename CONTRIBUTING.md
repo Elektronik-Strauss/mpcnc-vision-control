@@ -28,7 +28,10 @@ pyinstaller packaging/mpcnc-vision.spec
 ```
 
 Das Ergebnis liegt in `dist`. Der Windows-Installer entsteht danach mit
-[Inno Setup](https://jrsoftware.org/isinfo.php): `iscc /DVersion=0.21.2 packaging\windows.iss`
+[Inno Setup](https://jrsoftware.org/isinfo.php): `iscc /DVersion=0.22.0 packaging\windows.iss`
+
+**Vor jedem Build** die [Wunschliste](ROADMAP.md) durchgehen: Was passt noch mit hinein? Erledigtes dort streichen und
+in `CHANGELOG.md` eintragen.
 
 **Release:** Version in `mpcnc_vision/__init__.py`, `CHANGELOG.md` und den Text in `docs/release.md` anpassen. Dann unter
 Actions „Programme bauen“ mit Haken bei „Release-Entwurf anlegen“ starten und den Entwurf unter Releases veröffentlichen.

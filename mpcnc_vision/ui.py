@@ -15,9 +15,9 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QFil
                                QLabel, QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit,
                                QStackedWidget, QVBoxLayout, QWidget)
 
-from . import __version__
+from . import __version__, marks
 from .arrow_keys import ArrowKeys
-from .camera_assist import CAMERA_TAG, PlateWindow, SpindleWindow
+from .camera_assist import CAMERA_TAG, MarkWindow, PlateWindow, SpindleWindow
 from .cross_calibration import calibrate_with_cross
 from .calibration_ui import calibration_summary, intrinsics_inputs, PlaneDialog
 from .camera import Camera, DEMO_IDS, DEMO_REFERENCE, undistort, write_image
@@ -46,7 +46,7 @@ from .store import (Carrier, DEFAULT_CAMERA, DEFAULT_LINK, load_settings, measur
                     save_settings, validate_camera, validate_link)
 from .theme import CSS, apply_light_theme, narrow_combo, scrolling
 from .vision import marker_tile
-from .widgets import Job, JogPanel, LiveImage, button, note
+from .widgets import Job, JogPanel, LiveImage, Toast, button, note
 from .workflow import (apply_correction, capture_groups, inspect_burst, is_aligned_output, make_measurement,
                        realign_program, signature)
 
@@ -121,6 +121,7 @@ class MainWindow(QMainWindow):
         self.source.setMinimumWidth(280)
         self.source.setToolTip(tr("Kamera für Livebild und Messung"))
         self.source.activated.connect(lambda _: self.guard(self.camera_selected))
+        marks.load(None if self.simulation else self.directory)
         if self.simulation:
             demo_label = QLabel(tr("DEMO · Kamera und Maschine simuliert"))
             demo_label.setStyleSheet("color: #8e3439; font-weight: bold;")
@@ -447,6 +448,15 @@ class MainWindow(QMainWindow):
         line.addWidget(state, 1)
         line.addWidget(big_button(self, tr("Starten"), self.guided_intrinsics))
         self.cal_steps.append(state)
+        frame, box = card(tr("Markierung"), tr("Woran die Kamera Platten erkennt: gedruckte Kreuze oder eine eigene "
+                                               "Markierung, die du ihr einmal zeigst."))
+        layout.addWidget(frame)
+        line = QHBoxLayout()
+        box.addLayout(line)
+        self.mark_state = QLabel("")
+        self.mark_state.setObjectName("state")
+        line.addWidget(self.mark_state, 1)
+        line.addWidget(big_button(self, tr("Anlernen"), self.open_mark_window))
         line = QHBoxLayout()
         layout.addLayout(line)
         line.addWidget(big_button(self, tr("Kreuze drucken (PDF)"), self.cross_sheet))
@@ -474,6 +484,7 @@ class MainWindow(QMainWindow):
     def update_calibration_view(self):
         data = self.calibration
         self.cal_summary.setText(calibration_summary(data))
+        self.mark_state.setText(tr("eigene Markierung") if marks.current else tr("gedruckte Kreuze"))
         lens = data.get("intrinsics")
         guided = [p for p in data.get("planes", []) if p.get("method") == "geführt"]
         if guided:
@@ -513,6 +524,13 @@ class MainWindow(QMainWindow):
     def status(self, text):
         self.footer.setText(text)
         LOG.info("%s", text)
+
+    def saved(self, text=None):
+        """Something was stored: say so briefly in the window in use, nobody has to click it away."""
+        text = text or tr("Änderung übernommen")
+        self.status(text)
+        active = QApplication.activeWindow()
+        Toast(active if isinstance(active, (QMainWindow, QDialog)) else self, text)
 
     def guard(self, callback):
         if self.job is not None:
@@ -699,7 +717,7 @@ class MainWindow(QMainWindow):
         if changed and (self.calibration.get("intrinsics") or self.calibration.get("planes")):
             QMessageBox.information(self, tr("Kamera gewechselt"),
                                     tr("Die Kalibrierung gehört zur anderen Kamera. Bitte neu kalibrieren."))
-        self.status(tr("Kamera „{}“ gewählt und gespeichert.").format(name))
+        self.saved(tr("Kamera „{}“ gewählt und gespeichert.").format(name))
 
     def restart_camera(self):
         if self.camera:
@@ -1259,6 +1277,17 @@ class MainWindow(QMainWindow):
         self.camera_window = SpindleWindow(self)
         self.camera_window.show()
 
+    def open_mark_window(self):
+        self.real_carrier_mode()
+        self.camera_window = MarkWindow(self)
+        self.camera_window.show()
+
+    def set_mark(self, mark):
+        """Use a learned mark from now on, None = printed crosses."""
+        marks.save(self.directory, mark)
+        self.update_calibration_view()
+        self.saved()
+
     def teach(self):
         self.real_carrier_mode()
         prompt = tr("Liegt die Platte in Normallage, Kamera auf Arbeitshöhe?")
@@ -1530,7 +1559,7 @@ class MainWindow(QMainWindow):
         self.reuse = None
         self.update_reuse()
         if had and not quiet:
-            self.status(tr("Gemerkte Nullung vergessen."))
+            self.saved(tr("Gemerkte Nullung vergessen."))
 
     def realign(self, path=None):
         """Align a changed or further program with the remembered nulling. No machine move, G54 untouched."""
@@ -1707,7 +1736,7 @@ class MainWindow(QMainWindow):
         self.save_config()
         self.update_z_state()
         if not required:
-            self.status(tr("Tastplattendicke {:.3f} mm gespeichert.").format(value))
+            self.saved(tr("Tastplattendicke {:.3f} mm gespeichert.").format(value))
         return full["probe_thickness"]
 
     def test_sensor(self, then_probe, then=None):
@@ -1810,6 +1839,7 @@ class MainWindow(QMainWindow):
         self.features = features
         self.save_config()
         self.apply_features()
+        self.saved()
 
     def set_display(self, rotation, mirror):
         """Turn or mirror the live image. Only the view changes, measurements use the original image."""
@@ -1820,7 +1850,7 @@ class MainWindow(QMainWindow):
         self.camera_cfg = full
         self.save_config()
         LiveImage.set_view(full["display_rotation"], full["display_mirror"])
-        self.status(tr("Kamerabild: {}° gedreht").format(rotation) + (tr(", gespiegelt") if mirror else "")
+        self.saved(tr("Kamerabild: {}° gedreht").format(rotation) + (tr(", gespiegelt") if mirror else "")
                     + ".")
 
     def move(self, axis):
@@ -1951,7 +1981,7 @@ class MainWindow(QMainWindow):
             self.spindle_refs.pop(old.id, None)
             self.save_carrier(Carrier(**(asdict(old) | {"references": references, "calibration_tag": SPINDLE_TAG})), old.id)
             self.set_plate_pose(old.id, np.eye(2), np.zeros(2))
-            self.status(tr("Kreuze A, B und C gespeichert. Jetzt noch den Nullpunkt."))
+            self.saved(tr("Kreuze A, B und C gespeichert. Jetzt noch den Nullpunkt."))
 
         self.submit(client.stable_position, store)
 
@@ -1978,7 +2008,7 @@ class MainWindow(QMainWindow):
             taught_geometry(references)  # D must lie top right, away from A, B, C
             self.save_carrier(Carrier(**(asdict(old) | {"references": references})), old.id)
             self.reset_measurement()
-            self.status(tr("Kreuz D gespeichert. Gilt ab dem nächsten Nullen."))
+            self.saved(tr("Kreuz D gespeichert. Gilt ab dem nächsten Nullen."))
 
         self.submit(client.stable_position, store)
 
@@ -1990,7 +2020,7 @@ class MainWindow(QMainWindow):
             return
         self.save_carrier(Carrier(**(asdict(old) | {"references": [list(p) for p in old.references[:3]]})), old.id)
         self.reset_measurement()
-        self.status(tr("Kreuz D entfernt."))
+        self.saved(tr("Kreuz D entfernt."))
 
     def teach_origin(self):
         """Workpiece zero with the spindle tip, stored in plate coordinates (relative to A, B, C)."""
@@ -2012,7 +2042,7 @@ class MainWindow(QMainWindow):
             self.on_position(position)
             origin = np.linalg.solve(rotation, np.asarray(position[:2], float) - shift)
             self.save_carrier(Carrier(**(asdict(old) | {"origin": [float(v) for v in origin]})), old.id)
-            self.status(tr("Nullpunkt gespeichert. Platte neu nullen, damit er gilt."))
+            self.saved(tr("Nullpunkt gespeichert. Platte neu nullen, damit er gilt."))
 
         self.submit(client.stable_position, store)
 
@@ -2026,7 +2056,7 @@ class MainWindow(QMainWindow):
             self.save_carrier(Carrier(**(asdict(old) | {"program": path})), old.id)
             if self.measurement is not None:
                 text += tr(" Die Nullung gilt weiter.")
-            self.status(tr("Programm zugeordnet. {}").format(text))
+            self.saved(tr("Programm zugeordnet. {}").format(text))
 
     def delete_carrier(self):
         self.real_carrier_mode()
@@ -2044,7 +2074,7 @@ class MainWindow(QMainWindow):
             for label, marker_id in zip("ABC", carrier.marker_ids):
                 write_image(Path(directory) / tr("Marker-{}-{:03d}.png").format(label, marker_id),
                             marker_tile(marker_id, carrier.precision))
-            self.status(tr("Marker gespeichert."))
+            self.saved(tr("Marker gespeichert."))
 
     def snapshot(self, corrected):
         frame = self.camera.latest() if self.camera else None
@@ -2057,7 +2087,7 @@ class MainWindow(QMainWindow):
             if not path.lower().endswith(".png"):
                 path += ".png"
             write_image(path, undistort(frame[1], self.calibration.get("intrinsics") if corrected else None))
-            self.status(tr("Kamerabild gespeichert"))
+            self.saved(tr("Kamerabild gespeichert"))
 
     def free_marker_ids(self):
         taken = {key for value in self.carriers.values() for key in value.marker_ids} | {SETUP_MARKER}
@@ -2071,7 +2101,7 @@ class MainWindow(QMainWindow):
         if not path.lower().endswith(".pdf"):
             path += ".pdf"
         write_print_pack(path)
-        self.status(tr("Referenzblatt gespeichert · Einrichtmarker {}. Mit 100 % drucken.").format(SETUP_MARKER))
+        self.saved(tr("Referenzblatt gespeichert · Einrichtmarker {}. Mit 100 % drucken.").format(SETUP_MARKER))
 
     def cross_sheet(self):
         path, _ = QFileDialog.getSaveFileName(self, tr("Plattenkreuze speichern"), tr("Plattenkreuze-A-B-C-D.pdf"),
@@ -2079,7 +2109,7 @@ class MainWindow(QMainWindow):
         if not path:
             return
         write_cross_sheet(path)
-        self.status(tr("Plattenkreuze gespeichert: {}. Mit 100 % drucken.").format(path))
+        self.saved(tr("Plattenkreuze gespeichert: {}. Mit 100 % drucken.").format(path))
 
     def chessboard_pdf(self):
         path, _ = QFileDialog.getSaveFileName(self, tr("Schachbrett speichern"), tr("Schachbrett-A4.pdf"), "PDF (*.pdf)")
@@ -2088,7 +2118,7 @@ class MainWindow(QMainWindow):
         if not path.lower().endswith(".pdf"):
             path += ".pdf"
         write_chessboards(path)
-        self.status(tr("Schachbrett gespeichert. Mit 100 % drucken."))
+        self.saved(tr("Schachbrett gespeichert. Mit 100 % drucken."))
 
     def workpiece_sheet(self):
         self.real_carrier_mode()
@@ -2203,7 +2233,7 @@ class MainWindow(QMainWindow):
         self.calibration = new
         self.reset_measurement()
         self.update_calibration_view()
-        self.status(tr("Kalibrierung gespeichert."))
+        self.saved(tr("Kalibrierung gespeichert."))
 
     def edit_settings(self, camera):
         old = self.camera_cfg if camera else self.link_cfg

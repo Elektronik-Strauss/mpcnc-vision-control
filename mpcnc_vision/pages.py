@@ -416,7 +416,7 @@ class CarrierPage(QWidget):
         if not name:
             raise ValueError(tr("Name eintragen"))
         self.window.save_carrier(replace(old, name=name, marker_ids=ids, limits=limits, **values), old.id)
-        self.window.status(tr("Platte „{}“ gespeichert").format(name))
+        self.window.saved(tr("Platte „{}“ gespeichert").format(name))
 
     def new_plate(self):
         window = self.window
@@ -641,7 +641,7 @@ class SettingsPage(QWidget):
         values |= {f"switch_side_{axis}": box.currentData() for axis, box in self.sides.items()}
         values |= {"manual_spindle": self.manual_spindle.isChecked(), "beside_source": self.beside.isChecked()}
         self.window.apply_settings(False, self.window.link_cfg | values)
-        self.window.status(tr("Gespeichert."))
+        self.window.saved()
 
     def save_features(self):
         """Counts at once. Refused while a program runs, because the page of it could vanish."""
@@ -655,7 +655,7 @@ class SettingsPage(QWidget):
     def save_language(self, *_):
         code = self.language.currentData()
         save_language(self.window.directory, code)
-        self.window.status({"de": "Sprache: Deutsch, ab dem nächsten Start.",
+        self.window.saved({"de": "Sprache: Deutsch, ab dem nächsten Start.",
                             "en": "Language: English, from the next start."}[code])
 
     def save_camera(self):
@@ -672,4 +672,4 @@ class SettingsPage(QWidget):
             raise ValueError(tr("Die gerade gewählte Kamera kann nicht ausgeblendet werden. Erst oben eine andere "
                                 "wählen."))
         self.window.apply_settings(True, self.window.camera_cfg | values)
-        self.window.status(tr("Kamera gespeichert"))
+        self.window.saved()

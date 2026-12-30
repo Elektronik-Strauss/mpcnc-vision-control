@@ -1,5 +1,13 @@
 # Änderungen
 
+## 0.22.0
+
+- Kurze Bestätigung beim Speichern, verschwindet von selbst.
+- **Eigene Markierungen:** andere Kreuze, Kreise oder Zielscheiben im Kamerabild anklicken und anlernen (Seite Kalibrieren).
+- QR-Etiketten: Code nur noch so groß wie das Kreuz (16 mm), bis 10 mm möglich. Alte Etiketten gelten weiter.
+- Fertiges Programm für Raspberry Pi 4 und 5, noch nicht auf einem echten Gerät getestet.
+- Anleitung auf Englisch.
+
 ## 0.21.2
 
 - Der grüne Kreis bleibt beim Nullen und Kalibrieren auf dem Kreuz, auch während die Maschine fährt.

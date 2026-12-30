@@ -7,18 +7,16 @@ Was als Nächstes kommen soll und was gewünscht ist. Neue Wünsche bitte unter
 
 1. **Neues aus 0.21 und weitere Steuerungen an echten Maschinen prüfen:** Werkzeugwechsel, Höhe ausgleichen, grblHAL,
    FluidNC und Marlin. [Rückmeldungen helfen.](../../issues/new/choose)
-2. **Kurze Bestätigung beim Speichern:** „Änderung übernommen“ blendet sich ein und verschwindet von selbst.
-3. **Kleinere QR-Etiketten:** Code etwa so groß wie das Kreuz (16 mm).
-4. **Raspberry Pi:** fertiges Paket und eine Empfehlung, welches Modell reicht.
-5. **Eigene Markierungen anlernen:** andere Kreuze, Kreise oder Zielscheiben im Kamerabild anklicken, die App merkt sie
-   sich.
+2. **Raspberry Pi an einem echten Gerät prüfen** und die geschätzte Empfehlung durch Messwerte ersetzen.
+3. **Höhenbild des Werkstücks:** Die Maschine fährt die Kamera ein Stück weiter, aus zwei Bildern entsteht eine Höhenkarte.
+   Zeigt Stufen, Spannmittel und starke Wölbung ab etwa 1 mm, aber nur auf Oberflächen mit sichtbarer Struktur. Zum
+   Gravieren bleibt das Abtasten nötig. Zuerst ein Versuch mit echten Bildern.
 
 ## Später
 
 - Mehrere gleiche Teile auf einer Platte nacheinander fräsen
 - Nach einem Abbruch ab einer gewählten Stelle im Programm weitermachen
 - Linux und macOS auf echten Rechnern prüfen
-- Anleitung auf Englisch
 - Taster für Pause und Nullen, Gamepad zum Fahren
 - Windows-Warnung beim Installieren loswerden: Das Programm kostenlos über die SignPath Foundation signieren lassen
   oder in den Microsoft Store bringen
