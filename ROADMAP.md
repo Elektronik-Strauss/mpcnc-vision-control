@@ -7,11 +7,16 @@ Was als Nächstes kommen soll und was gewünscht ist. Neue Wünsche bitte unter
 
 1. **Neues aus 0.21 und weitere Steuerungen an echten Maschinen prüfen:** Werkzeugwechsel, Höhe ausgleichen, grblHAL,
    FluidNC und Marlin. [Rückmeldungen helfen.](../../issues/new/choose)
-2. **Mehrere gleiche Teile** auf einer Platte nacheinander fräsen.
-3. **Nach einem Abbruch weitermachen**, ab einer gewählten Stelle im Programm.
+2. **Kurze Bestätigung beim Speichern:** „Änderung übernommen“ blendet sich ein und verschwindet von selbst.
+3. **Kleinere QR-Etiketten:** Code etwa so groß wie das Kreuz (16 mm).
+4. **Raspberry Pi:** fertiges Paket und eine Empfehlung, welches Modell reicht.
+5. **Eigene Markierungen anlernen:** andere Kreuze, Kreise oder Zielscheiben im Kamerabild anklicken, die App merkt sie
+   sich.
 
 ## Später
 
+- Mehrere gleiche Teile auf einer Platte nacheinander fräsen
+- Nach einem Abbruch ab einer gewählten Stelle im Programm weitermachen
 - Linux und macOS auf echten Rechnern prüfen
 - Anleitung auf Englisch
 - Taster für Pause und Nullen, Gamepad zum Fahren
