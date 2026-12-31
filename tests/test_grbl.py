@@ -197,8 +197,12 @@ def test_diagonal_step_and_continuous_jog():
     assert client.jog_step({"X": 1, "Y": 1}, 300, LIMITS) == pytest.approx((101, 101, 35))
     client.jog_start({"X": 1}, 300, LIMITS)
     assert simulator.commands[-1].startswith("$J=G91 G21 X5.00000")  # one second ahead at 300 mm/min
+    count = len(simulator.commands)
+    assert client.jog_continue() and len(simulator.commands) == count  # still enough queued
+    client.jog_plan["until"] -= 0.25                                   # a quarter of a second later
     assert client.jog_continue()
-    assert simulator.commands[-1].startswith("$J=G91 G21 X1.25000")  # keep-alive piece
+    length = float(simulator.commands[-1].split("X")[1].split()[0])
+    assert simulator.commands[-1].startswith("$J=G91 G21 X") and 1.25 <= length < 1.6
     position = client.jog_stop()
     assert "JOGCANCEL" in simulator.commands
     assert position[1:] == pytest.approx((101, 35))
@@ -212,6 +216,7 @@ def test_held_jog_keeps_going_past_100_mm_and_stops_at_the_area_edge():
     client.arm()
     client.jog_start({"Y": -1}, 3000, None)          # no area: only the keep-alive limits the travel
     for _ in range(40):
+        client.jog_plan["until"] -= 0.25
         assert client.jog_continue()
     queued = sum(-float(c.split("Y")[1].split()[0]) for c in simulator.commands if c.startswith("$J=G91 G21 Y"))
     assert queued > 100
@@ -219,6 +224,7 @@ def test_held_jog_keeps_going_past_100_mm_and_stops_at_the_area_edge():
     client.jog_start({"X": 1}, 350, LIMITS)
     sent = 0
     while client.jog_continue():
+        client.jog_plan["until"] -= 0.25
         sent += 1
         assert sent < 400
     total = sum(float(c.split("X")[1].split()[0]) for c in simulator.commands if c.startswith("$J=G91 G21 X"))

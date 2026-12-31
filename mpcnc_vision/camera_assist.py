@@ -6,6 +6,7 @@ each window also has its own small steering cross.
 """
 from dataclasses import asdict
 import logging
+import time
 
 import cv2 as cv
 import numpy as np
@@ -15,6 +16,7 @@ from PySide6.QtWidgets import QComboBox, QDialog, QHBoxLayout, QLabel, QPushButt
 from . import marks
 from .controllers.base import Cancelled
 from .i18n import tr
+from .mark_finder import MarkFinder, Track
 from .plate_teach import (LABELS, LABELS_D, CentreCalibration, NeedClick, NotFound, PlateRun, carry_origin,
                           image_centre, plate_pose, relative_measurement, taught_geometry)
 from .store import Carrier
@@ -61,6 +63,7 @@ class CameraWindow(QDialog):
         self.armed_once = False
         self.detect_tick = 0
         self.spot = None         # found cross in the shown picture
+        self.finder, self.track, self.searched = MarkFinder(), None, 0.0
         root = QHBoxLayout(self)
         left = QVBoxLayout()
         root.addLayout(left, 2)
@@ -182,38 +185,33 @@ class CameraWindow(QDialog):
         self.say(tr("Klickpunkt gesetzt."), "info")
 
     def detect(self):
-        """Mark a cross in the live image so the operator sees whether the camera finds it. Searches the whole
-        picture now and then; in between ``follow`` keeps the mark on the cross."""
+        """Show whether the camera sees the mark. The search runs in the background, see mark_finder."""
         frame = getattr(self.window, "shown_frame", None)
         if frame is None:
-            self.spot = None
+            self.spot = self.track = None
             self.live.marks, self.live.caption = [], tr("Kein Kamerabild")
             return
-        self.mark(frame, marks.find_mark(self.half(frame)))
+        self.follow(frame)
         self.live.update()
 
     def follow(self, frame):
-        """Every new picture: look for the cross close to its last place. A mark never stays behind."""
-        if self.spot is None:
-            return
-        small = self.half(frame)
-        near = np.asarray(self.spot) * small.shape[1] / frame.shape[1]
-        self.mark(frame, marks.find_mark(small, near=near, search=0.5))
+        """Every new picture: the circle moves along with the mark. It never stays behind."""
+        found = self.finder.take()
+        if found is not None:
+            picture, point = found
+            self.track = None if point is None else Track(picture, point)
+        self.mark(frame, None if self.track is None else self.track.locate(frame))
+        now = time.monotonic()
+        if now - self.searched > (0.6 if self.spot is not None else 0.3) and self.finder.look(frame, self.spot):
+            self.searched = now
 
-    @staticmethod
-    def half(frame):        # half size is enough for the hint and keeps the UI fluid
-        if frame.shape[1] <= 1000:
-            return frame
-        return cv.resize(frame, (frame.shape[1] // 2, frame.shape[0] // 2), interpolation=cv.INTER_AREA)
-
-    def mark(self, frame, hit):
-        if hit is None:
+    def mark(self, frame, point):
+        if point is None:
             self.spot = None
             self.live.marks = []
             self.live.caption = tr("Markierung nicht erkannt") if marks.current else tr("Kein Kreuz erkannt")
         else:
-            factor = 2 if frame.shape[1] > 1000 else 1
-            u, v = self.spot = hit.center[0] * factor, hit.center[1] * factor
+            u, v = self.spot = float(point[0]), float(point[1])
             self.live.marks = [(u, v, "#3ee05a")]
             off = np.hypot(u - (frame.shape[1] - 1) / 2, v - (frame.shape[0] - 1) / 2)
             found = tr("Markierung erkannt") if marks.current else tr("Kreuz erkannt")

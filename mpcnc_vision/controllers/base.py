@@ -104,6 +104,7 @@ class Controller:
 
     CAN = frozenset()        # of: move, jog, zero, probe, stream, inputs, switches, feed, rapid, spindle
     firmware = tr("Steuerung")
+    time_scale = 1.0         # a simulator may run faster than real time
     gentle_stop = True       # STOPP during a program ends it at once and keeps the position
 
     def can(self, feature):
@@ -234,12 +235,14 @@ class Controller:
                 return machine
             return tuple(m - o for m, o in zip(machine, self.wco))
 
-    def stable_position(self, tolerance=0.01):
+    def stable_position(self, tolerance=0.01, *, quick=False):
         with self.lock:
             state, _ = self.status()
             if state != "Idle":
                 self._fail(tr("Maschine nicht im Stillstand ({})").format(state))
             first = self.position()
+            if quick:                        # by hand: "Idle" is enough, waiting only makes jogging sluggish
+                return first
             time.sleep(0.10)
             second = self.position()
             if math.dist(first, second) > tolerance:
@@ -252,8 +255,8 @@ class Controller:
         self.stable_position()
         self.armed = True
 
-    def expect_position(self, expected, tolerance=0.03):
-        current = self.stable_position()
+    def expect_position(self, expected, tolerance=0.03, *, quick=False):
+        current = self.stable_position(quick=quick)
         if math.dist(current, expected) > tolerance:
             self._fail(tr("Sollposition {}, gemessen {}. Sitzung gesperrt.").format(expected, current))
         return current
@@ -314,7 +317,7 @@ class Controller:
             self._go({axis: target}, target - current[index], feed)
             return self.expect_position(tuple(expected))
 
-    def _jog_target(self, delta, feed, limits, max_step):
+    def _jog_target(self, delta, feed, limits, max_step, quick=False):
         if not self.armed:
             raise LinkError(tr("Schreib- und Fahrfreigabe fehlt"))
         if set(delta) - set(AXES) or not delta or not all(math.isfinite(v) for v in delta.values()):
@@ -323,7 +326,7 @@ class Controller:
             raise ValueError(tr("Tippschritt ungültig (höchstens {:g} mm)").format(max_step))
         if not 0 < feed <= (limits.max_feed if limits else 3000):
             raise ValueError(tr("Vorschub außerhalb der freigegebenen Grenzen"))
-        current = self.stable_position()
+        current = self.stable_position(quick=quick)
         expected = [c + delta.get(axis, 0.0) for axis, c in zip(AXES, current)]
         return current, expected
 
@@ -335,18 +338,19 @@ class Controller:
         """Operator jog by a fixed distance ($J), read back afterwards."""
         return self.jog_step({axis: distance}, feed, limits)
 
-    def jog_step(self, delta, feed, limits=None):
+    def jog_step(self, delta, feed, limits=None, *, quick=False):
         """Fixed step in one or more axes (diagonal), then read back."""
         with self.lock:
-            _, expected = self._jog_target(delta, feed, limits, 100)
+            _, expected = self._jog_target(delta, feed, limits, 100, quick)
             if not self._inside(expected, limits):
                 raise ValueError(tr("Ziel liegt außerhalb des freigegebenen Fahrbereichs"))
             self._go(delta, math.sqrt(sum(v * v for v in delta.values())), feed, delta=True)
-            return self.expect_position(tuple(expected))
+            return self.expect_position(tuple(expected), quick=quick)
 
     JOG_LEAD = 1.0       # s of travel queued ahead while a jog button is held
 
-    JOG_TICK = 0.25      # s between two keep-alive segments
+    JOG_TICK = 0.1       # s between two keep-alive calls while a button is held
+    JOG_PIECE = 0.2      # s of travel, shortest piece that is added
 
     def _jog_room(self, start, unit, limits):
         distance = math.inf
@@ -358,26 +362,34 @@ class Controller:
                 distance = min(distance, room / abs(value))
         return distance
 
+    def _reachable(self, unit, feed):
+        """GRBL slows down to the axis limits $110 to $112 by itself. Counting with more would queue ever more."""
+        limits = [self.settings.get(110 + AXES.index(axis), 0) / abs(value) for axis, value in unit.items() if value]
+        return min([feed, *(limit for limit in limits if limit > 0)])
+
     def _jog_segment(self, length):
         plan = self.jog_plan
         length = min(length, self._jog_room(plan["end"], plan["unit"], plan["limits"]))
         if length <= 0.01:
             return False
         self.send_jog({axis: value * length for axis, value in plan["unit"].items()}, plan["feed"])
+        plan["until"] = (max(plan["until"], time.monotonic())
+                         + length / plan["feed"] * 60.0 * self.time_scale)
         plan["end"] = [e + plan["unit"].get(axis, 0.0) * length for axis, e in zip(AXES, plan["end"])]
         return True
 
     def jog_start(self, direction, feed, limits=None, reach=None):
-        """Continuous jog while a button is held. Only about one second of travel is queued in GRBL;
-        jog_continue adds the next short piece every JOG_TICK. Released (jog_stop) or no keep-alive
+        """Continuous jog while a button is held. Only about JOG_LEAD seconds of travel are queued in the
+        controller; jog_continue fills up by the clock, so a late call does not make the travel stutter. Released (jog_stop) or no keep-alive
         any more (app frozen, focus lost): the machine stops within about a second."""
         with self.lock:
             length = math.sqrt(sum(v * v for v in direction.values()))
             if not length:
                 raise ValueError(tr("Ungültige Tipprichtung"))
             unit = {axis: value / length for axis, value in direction.items()}
-            current, _ = self._jog_target({a: v * 0.001 for a, v in unit.items()}, feed, limits, 100)
-            self.jog_plan = {"unit": unit, "feed": float(feed), "limits": limits, "end": list(current)}
+            current, _ = self._jog_target({a: v * 0.001 for a, v in unit.items()}, feed, limits, 100, True)
+            feed = self._reachable(unit, float(feed))
+            self.jog_plan = {"unit": unit, "feed": feed, "limits": limits, "end": list(current), "until": 0.0}
             if self._jog_room(current, unit, limits) <= 0.01:
                 self.jog_plan = None
                 raise ValueError(tr("Rand des freigegebenen Fahrbereichs erreicht"))
@@ -391,13 +403,17 @@ class Controller:
                 raise
 
     def jog_continue(self):
-        """Keep-alive while held: queue the next short piece. False when nothing more may be sent."""
+        """Keep-alive while held: fill up what is queued. False when nothing more may be sent."""
         if not self.lock.acquire(timeout=0.05):
             return True  # busy with a reading, try again on the next tick
         try:
             if not self.moving or getattr(self, "jog_plan", None) is None or self.abort.is_set():
                 return False
-            return self._jog_segment(max(self.jog_plan["feed"] / 60.0 * self.JOG_TICK, 0.05))
+            queued = max(0.0, self.jog_plan["until"] - time.monotonic()) / self.time_scale
+            missing = self.JOG_LEAD - queued
+            if missing < self.JOG_PIECE:
+                return True
+            return self._jog_segment(max(self.jog_plan["feed"] / 60.0 * missing, 0.05))
         finally:
             self.lock.release()
 
@@ -411,7 +427,7 @@ class Controller:
             finally:
                 self.moving = False
                 self.jog_plan = None
-            return self.stable_position()
+            return self.stable_position(quick=True)
 
     def move_xy(self, target, feed, limits=None):
         """Straight XY move at the current Z in machine coordinates (camera travel), read back."""

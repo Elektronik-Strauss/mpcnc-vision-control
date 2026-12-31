@@ -1,5 +1,6 @@
 """Camera acquisition off the UI thread, with timestamped fresh frame bursts."""
 from collections import deque
+from functools import lru_cache
 import sys
 import threading
 import time
@@ -161,7 +162,16 @@ def undistort(image, intrinsics):
         return image
     if tuple(intrinsics["size"]) != image.shape[1::-1]:
         raise ValueError(tr("Die Auflösung passt nicht zur Kalibrierung. Linse neu kalibrieren."))
-    return cv.undistort(image, np.asarray(intrinsics["matrix"]), np.asarray(intrinsics["distortion"]))
+    maps = _maps(np.asarray(intrinsics["matrix"], float).tobytes(), np.asarray(intrinsics["distortion"], float).tobytes(),
+                 image.shape[1::-1])
+    return cv.remap(image, *maps, cv.INTER_LINEAR)
+
+
+@lru_cache(maxsize=2)
+def _maps(matrix, distortion, size):
+    """Computed once per lens: cv.undistort does it again for every picture."""
+    matrix = np.frombuffer(matrix).reshape(3, 3)
+    return cv.initUndistortRectifyMap(matrix, np.frombuffer(distortion), None, matrix, size, cv.CV_16SC2)
 
 
 def focus_score(image):

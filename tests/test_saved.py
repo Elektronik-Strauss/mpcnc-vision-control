@@ -77,7 +77,9 @@ def test_own_mark_is_learned_by_a_click(learning):
     assert marks.current is not None and "genau bestimmt" in dialog.message.text()
     assert window.mark_state.text() == "eigene Markierung" and (window.directory / "markierung.png").exists()
     show(scene("target", (500, 420), 30))
-    dialog.detect()
+    window.timer.stop()                       # would show the demo camera again
+    show(scene("target", (500, 420), 30))
+    spin(lambda: (dialog.detect(), dialog.live.marks)[1])
     assert np.allclose(dialog.live.marks[0][:2], (500, 420), atol=1.5) and "Markierung erkannt" in dialog.live.caption
     dialog.start()
     dialog.back()

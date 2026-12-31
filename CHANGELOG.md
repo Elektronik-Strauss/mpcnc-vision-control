@@ -1,5 +1,11 @@
 # Änderungen
 
+## 0.22.2
+
+- **Fahren von Hand ruckelt nicht mehr:** Die Kreuzsuche im Kamerafenster hielt die Bedienung auf langsamen Rechnern bis zu
+  einer Sekunde auf. Sie läuft jetzt im Hintergrund, Tasten und Loslassen wirken sofort.
+- Schnelles Tippen verliert keine Schritte mehr. Halten während eines Schritts fährt los, sobald er fertig ist.
+
 ## 0.22.1
 
 - **Anhalten:** Der rote Knopf in der Mitte des Steuerkreuzes (oder Esc) beendet sofort, was gerade fährt: Platte nullen,

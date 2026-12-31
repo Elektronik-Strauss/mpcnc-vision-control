@@ -2,6 +2,7 @@
 from dataclasses import asdict
 import json
 import logging
+import math
 from math import dist
 from pathlib import Path
 import time
@@ -100,6 +101,7 @@ class MainWindow(QMainWindow):
         self.guided_state = None
         self.job = None
         self.job_poll = self.accepting = False
+        self.jog_job, self.taps = None, []
         self.last_watch = time.monotonic()
         self.pool = QThreadPool(self)
         self.pool.setMaxThreadCount(1)
@@ -564,6 +566,7 @@ class MainWindow(QMainWindow):
             self.status(tr("Programm angehalten. Auf der Seite „Sender“ weiter oder abbrechen."))
             return
         self.arrow_keys.release()
+        self.taps.clear()
         if self.jog_keep.isActive():
             self.jog_hold_stop()
         elif self.job is not None and self.link is not None:
@@ -630,6 +633,7 @@ class MainWindow(QMainWindow):
     @Slot(str)
     def job_failed(self, message):
         self.finish_job()
+        self.taps.clear()
         if self.halted():
             message = str(Cancelled())
             self.status(message)
@@ -897,15 +901,49 @@ class MainWindow(QMainWindow):
             limits = Limits(**self.carrier().limits)
         return client, limits
 
+    TAPS = 5             # steps that may wait while one runs
+
+    def jog_tap(self, delta, feed):
+        """One step. Taps while the step before still runs are added up, none gets lost."""
+        if self.job is not None and self.job is self.jog_job:
+            if len(self.taps) < self.TAPS:
+                self.taps.append((delta, feed))
+            return
+        if self.job is not None and self.job_poll:
+            QTimer.singleShot(20, self, lambda: self.jog_tap(delta, feed))
+            return
+        self.guard(lambda: self.jog_step(delta, feed))
+
+    def next_taps(self):
+        if not self.taps:
+            return
+        taps, self.taps = self.taps, []
+        total = {}
+        for delta, _ in taps:
+            for axis, value in delta.items():
+                total[axis] = total.get(axis, 0.0) + value
+        total = {axis: value for axis, value in total.items() if abs(value) > 1e-9}
+        length = math.sqrt(sum(value * value for value in total.values()))
+        if length:
+            self.jog_step({axis: value * min(1.0, 100 / length) for axis, value in total.items()}, taps[-1][1])
+
     def jog_step(self, delta, feed):
         client, limits = self.jog_client()
         feed = min(feed, limits.max_feed) if limits else feed
         text = " ".join(f"{axis} {value:+g}" for axis, value in delta.items())
-        self.submit(lambda: client.jog_step(delta, feed, limits),
-                    lambda position: self.on_position(position, tr("{} mm gefahren").format(text)), visible=False)
+
+        def done(position):
+            self.on_position(position, tr("{} mm gefahren").format(text))
+            self.next_taps()
+
+        self.submit(lambda: client.jog_step(delta, feed, limits, quick=True), done, visible=False)
+        self.jog_job = self.job
 
     def jog_hold_start(self, direction, feed):
-        """Start continuous travel. Returns True when the machine was told to move."""
+        """Start continuous travel. True when the machine was told to move, None = busy for a moment, ask again."""
+        if self.job is not None and (self.job is self.jog_job or self.job_poll):
+            self.taps.clear()
+            return None
         try:
             if self.job is not None:
                 raise ValueError(tr("Bitte warten, die Maschine ist noch beschäftigt"))
@@ -951,8 +989,10 @@ class MainWindow(QMainWindow):
             self.on_position(position, tr("Angehalten"))
             if then is not None:
                 then()
+            self.next_taps()
 
         self.submit(client.jog_stop, stopped, visible=False)
+        self.jog_job = self.job
 
     def read_position(self):
         client = self.link_required()

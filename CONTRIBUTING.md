@@ -28,7 +28,7 @@ pyinstaller packaging/mpcnc-vision.spec
 ```
 
 Das Ergebnis liegt in `dist`. Der Windows-Installer entsteht danach mit
-[Inno Setup](https://jrsoftware.org/isinfo.php): `iscc /DVersion=0.22.1 packaging\windows.iss`
+[Inno Setup](https://jrsoftware.org/isinfo.php): `iscc /DVersion=0.22.2 packaging\windows.iss`
 
 **Vor jedem Build** die [Wunschliste](ROADMAP.md) durchgehen: Was passt noch mit hinein? Erledigtes dort streichen und
 in `CHANGELOG.md` eintragen.

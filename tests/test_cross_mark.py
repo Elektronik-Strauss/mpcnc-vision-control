@@ -1,4 +1,6 @@
 """The green circle in the camera windows stays on the cross while the machine moves."""
+import time
+
 import cv2 as cv
 import numpy as np
 import pytest
@@ -33,8 +35,13 @@ def moving(window):  # noqa: F811
 
 
 def search(dialog):
-    for _ in range(3):
-        dialog.tick()
+    for _ in range(2):                                # start a search in the background, then show its result
+        dialog.searched = 0.0
+        for _ in range(3):
+            dialog.tick()
+        while dialog.finder.busy:
+            time.sleep(0.005)
+    dialog.detect()
     return [mark[:2] for mark in dialog.live.marks]
 
 

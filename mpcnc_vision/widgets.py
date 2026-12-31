@@ -371,6 +371,7 @@ class JogPanel(QWidget):
                   ("←", {"X": -1}), (None, None), ("→", {"X": 1}),
                   ("↙", {"X": -1, "Y": -1}), ("↓", {"Y": -1}), ("↘", {"X": 1, "Y": -1}))
     HOLD_MS = 350
+    RETRY_MS = 30
 
     def __init__(self, window, compact=False):
         super().__init__()
@@ -442,16 +443,21 @@ class JogPanel(QWidget):
 
         def go_on():
             if self.pressed is direction and self.holding:
-                self.holding = self.window.jog_hold_start(direction, self.feed.value())
-                if not self.holding:
-                    self.pressed = None   # could not go on (edge of the area): no extra step on release
+                self.holding = False
+                self.start_hold()
 
         self.window.jog_hold_stop(then=go_on)
 
     def start_hold(self):
         if self.pressed is None:
             return
-        self.holding = self.window.jog_hold_start(self.pressed, self.feed.value())
+        started = self.window.jog_hold_start(self.pressed, self.feed.value())
+        if started is None:              # the step before is still running: go on as soon as it is done
+            self.timer.start(self.RETRY_MS)
+            return
+        self.holding = started
+        if not started:
+            self.pressed = None          # refused (edge of the area, ...): no step on release either
 
     def release(self):
         self.timer.stop()
@@ -461,5 +467,4 @@ class JogPanel(QWidget):
             self.window.jog_hold_stop()
         elif direction is not None:
             step = self.step.currentData()
-            self.window.guard(lambda: self.window.jog_step(
-                {axis: sign * step for axis, sign in direction.items()}, self.feed.value()))
+            self.window.jog_tap({axis: sign * step for axis, sign in direction.items()}, self.feed.value())
